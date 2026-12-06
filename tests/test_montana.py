@@ -84,3 +84,8 @@ def test_tabla_ruta_columnas_y_ajuste():
     df1 = M.tabla_ruta(Y, Y, t, 10, 10, alt_ruta=4500, alt_celda=4000)
     assert {"hora", "temp_c", "sensacion_c", "viento_kmh", "humedad", "temp_gfs_c", "nivel", "motivo"} <= set(df0.columns)
     assert df1["temp_c"].iloc[0] == pytest.approx(df0["temp_c"].iloc[0] - 3.2, abs=0.1)
+
+
+def test_confianza_por_discrepancia_y_novedad():
+    assert list(M.confianza([0.5, 1.5, 3.0], [1.0, 2.0, 1.0], [0, 0, 0])) == ["alta", "media", "baja"]
+    assert list(M.confianza([0.5], [1.0], [3.0])) == ["media"]            # condiciones poco vistas: nunca "alta"

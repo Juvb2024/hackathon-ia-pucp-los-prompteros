@@ -18,6 +18,7 @@ APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
 from gfs_forecast import get_gfs_forecast                                    # noqa: E402
 from modelo import Downscaler, interpolar_gfs, cargar_grilla, ventanas, validar_gfs, DatosInvalidos  # noqa: E402
+from modelo_v2 import DownscalerV2                                                          # noqa: E402
 import montana as M                                              # noqa: E402
 
 CACHE = Path(os.environ.get("RUTA_SEGURA_CACHE", APP / "cache" / "gfs_cache.npz"))
@@ -26,7 +27,8 @@ st.set_page_config(page_title="Ruta Segura · Cordillera Blanca", page_icon="�
 
 @st.cache_resource
 def modelo():
-    return Downscaler("unet_v1")
+    """El modelo final (mezcla v2, el mismo del envío de Kaggle) si sus pesos están en models/; si no, la v1."""
+    return DownscalerV2() if DownscalerV2.disponible() else Downscaler("unet_v1")
 
 
 @st.cache_data(ttl=3 * 3600, show_spinner="Descargando el pronóstico GFS y corriendo nuestro modelo…")
@@ -45,16 +47,23 @@ def pronostico():
     X, t, av = validar_gfs(X, t)                # control de calidad: nunca mostrar un pronóstico físicamente imposible
     avisos += av
     aviso = " ".join(avisos) or None
-    Xw = ventanas(X, t)                         # [t-2, t-1, t] buscando por hora real: robusto a horas faltantes
-    Xw, tw = Xw[2:], np.asarray(t)[2:]          # desde la hora actual: las 2 primeras solo sirven de historia
+    t = np.asarray(t)
+    sel = np.arange(len(t)) >= 2                # desde la hora actual: las 2 primeras solo sirven de historia
     ahora = datetime.now(timezone.utc).strftime("%Y%m%d%H")
-    futuras = tw >= ahora                       # con una caché vieja, no mostramos horas que ya pasaron
-    if futuras.any():
-        Xw, tw = Xw[futuras], tw[futuras]
+    if (sel & (t >= ahora)).any():              # con una caché vieja, no mostramos horas que ya pasaron
+        sel &= t >= ahora
     m = modelo()
-    Y = m.predecir(Xw, tw)
-    G = interpolar_gfs(Xw[:, -1], m.grid)
-    return Y, G, np.asarray(tw), aviso
+    if isinstance(m, DownscalerV2):
+        Y, partes = m.predecir_detalle(X, t)    # ventanas [t-2, t-1, t] por hora real, dentro del modelo
+        P = np.stack(list(partes.values()))     # (3 modelos, n, 70, 35, 4)
+        dif_T = P[..., 1].std(0)                # cuánto discrepan los 3 modelos en temperatura (K)
+        dif_V = np.hypot(P[..., 2], P[..., 3]).std(0)     # y en velocidad del viento (m/s)
+        nov = m.novedad(X).max(1)               # condiciones lejanas a lo que vio al entrenar
+        extra = dict(dif_T=dif_T[sel], dif_V=dif_V[sel], novedad=nov[sel])
+    else:
+        Y = m.predecir(ventanas(X, t), t); extra = None
+    G = interpolar_gfs(X[sel], m.grid)
+    return Y[sel], G, t[sel], aviso, extra
 
 
 try:
@@ -82,7 +91,7 @@ with st.sidebar:
                "No reemplazan el criterio del guía ni los avisos oficiales.")
 
 try:
-    Y, G, tw, aviso = pronostico()
+    Y, G, tw, aviso, extra = pronostico()
 except Exception as e:                          # sin internet y sin caché, o pronóstico vacío
     if isinstance(e, DatosInvalidos):           # el pronóstico llegó, pero no es creíble
         st.error(f"El pronóstico recibido no pasó el control de calidad ({e}). Intenta en unos minutos.")
@@ -93,7 +102,13 @@ if aviso: st.warning(aviso)
 st.caption(f"Pronóstico GFS de {M.a_lima(tw[0]):%a %d/%m %H}:00 a {M.a_lima(tw[-1]):%a %d/%m %H}:00 (hora de Lima).")
 i, j, _ = M.celda_de(ruta, grid)
 alt_celda = float(grid["dem"][i, j])
-df = M.tabla_ruta(Y, G, tw, i, j, alt_ruta=ruta["alt"], alt_celda=alt_celda).head(horas)
+df = M.tabla_ruta(Y, G, tw, i, j, alt_ruta=ruta["alt"], alt_celda=alt_celda)
+if extra is not None:
+    df["confianza"] = M.confianza(extra["dif_T"][:, i, j], extra["dif_V"][:, i, j], extra["novedad"])
+    if (extra["novedad"][:horas] > M.NOVEDAD_UMBRAL).any():
+        st.info("En algunas horas el pronóstico global trae condiciones poco comunes respecto de lo que vio nuestro modelo "
+                "al entrenar (febrero–junio). Ahí la confianza es menor: tómalo con más cautela.")
+df = df.head(horas)
 desde, hasta = M.horario_salida(ruta)
 
 # ---------------- Veredicto ----------------
@@ -107,7 +122,11 @@ for k, (dia, g) in enumerate(df.groupby(df["hora"].dt.date)):
         st.markdown(f"**{pd.Timestamp(dia).strftime('%a %d/%m')}**")
         if v:
             a, b = v[0]
-            st.success(f"Mejor ventana: **{a:%H}:00 – {b:%H}:59**")
+            conf = ""
+            if "confianza" in g:
+                vent = g[(g["hora"] >= a) & (g["hora"] <= b)]["confianza"]
+                conf = f" · confianza {'baja' if (vent == 'baja').any() else 'media' if (vent == 'media').any() else 'alta'}"
+            st.success(f"Mejor ventana: **{a:%H}:00 – {b:%H}:59**{conf}")
         else:
             st.error(f"Sin ventana segura entre {desde}:00 y {hasta}:00")
         st.caption(f"Mín. {g['temp_c'].min():.0f} °C · sensación mín. {g['sensacion_c'].min():.0f} °C · "
@@ -118,7 +137,8 @@ st.subheader("Hora por hora")
 base = alt.Chart(df).encode(x=alt.X("hora:T", title="Hora (Lima)"))
 semaf = base.mark_rect(height=14).encode(
     color=alt.Color("nivel:N", scale=alt.Scale(domain=list(M.COLORES), range=list(M.COLORES.values())), title="Nivel"),
-    tooltip=["hora:T", "nivel", "motivo", "temp_c", "sensacion_c", "viento_kmh"]).properties(height=30)
+    tooltip=["hora:T", "nivel", "motivo", "temp_c", "sensacion_c", "viento_kmh"]
+            + (["confianza"] if "confianza" in df else [])).properties(height=30)
 temp = base.mark_line(point=True).encode(y=alt.Y("temp_c:Q", title="°C"), color=alt.value("#1f6fb2"),
                                          tooltip=["hora:T", "temp_c", "sensacion_c"])
 stl = base.mark_line(strokeDash=[4, 3]).encode(y="sensacion_c:Q", color=alt.value("#7a3fb2"))

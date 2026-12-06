@@ -22,6 +22,6 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
       - name: Revisión estática
-        run: python -m pyflakes app/app.py app/modelo.py app/montana.py app/preparar_grilla.py tests   # gfs_forecast.py y ejemplo_producto.py son de la plantilla oficial
+        run: python -m pyflakes app/app.py app/modelo.py app/modelo_v2.py app/montana.py app/preparar_grilla.py tests   # gfs_forecast.py y ejemplo_producto.py son de la plantilla oficial
       - name: Pruebas
         run: python -m pytest -q tests

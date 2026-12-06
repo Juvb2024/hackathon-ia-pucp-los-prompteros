@@ -4,7 +4,7 @@
 
 > **¿Subo mañana y a qué hora?** Pronóstico hora por hora a **3 km** para guías y andinistas de la Cordillera Blanca, hecho con nuestro modelo de downscaling (GFS 27 km → 3 km).
 
-> 🚧 **Versión en construcción** (6 dic). Faltan: modelo final en la app, pesos en `models/`, link de la app desplegada y video.
+> 🚧 **Versión en construcción** (6 dic). La app ya corre la mezcla final (R2 + E4 + E2). Faltan: subir los pesos a `models/`, link de la app desplegada y video.
 
 ## Para quién y qué resuelve
 
@@ -25,7 +25,7 @@ Un guía en Huaraz decide cada día si sube con su grupo y a qué hora sale. Las
 | Tarea | Downscaling GFS (17×13, ~27 km) → WRF (70×35, 3 km) de RH, T, U, V en la Cordillera Blanca |
 | Mejor resultado hasta hoy | Mezcla por variable de 4 modelos (U-Net con física y terreno, U-Net base, regresión por píxel) · **0.486** público |
 | Validación | 2 cortes temporales (2.ª quincena de junio y de mayo), métrica oficial |
-| Notebook final | [`train/submission_notebook.ipynb`](train/submission_notebook.ipynb) *(se actualizará con el modelo ganador)* |
+| Notebook final | [`train/final.ipynb`](train/final.ipynb): entrena la mezcla R2 + E4 + E2 y genera el `submission.csv` (los pesos de la mezcla salen de la validación de [`train/ronda2.ipynb`](train/ronda2.ipynb)) |
 
 Proceso completo, con cada técnica medida igual:
 
@@ -56,12 +56,13 @@ La app descarga el GFS actual de Open-Meteo, lo guarda en caché por 3 horas y, 
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q tests        # 43 pruebas, sin necesitar la data de Kaggle (usan datos falsos con las mismas formas)
+python -m pytest -q tests        # 49 pruebas, sin necesitar la data de Kaggle (usan datos falsos con las mismas formas)
 ```
 
 Qué se verifica:
 
-- **Mismo modelo que en Kaggle:** una prueba toma la clase de la red *tal cual* del notebook de entrenamiento, guarda sus pesos y comprueba que la app los carga capa por capa.
+- **Mismo modelo que en Kaggle:** una prueba ejecuta el propio notebook final (`train/final.ipynb`) sobre datos falsos, guarda sus modelos igual que el notebook y comprueba que la app da **la misma predicción** pieza por pieza (R2, E4, E2) y en la mezcla.
+- **Confianza honesta:** la app muestra confianza alta, media o baja por hora según cuánto discrepan los 3 modelos de la mezcla, y avisa cuando el GFS trae condiciones poco vistas en el entrenamiento (feb–jun), como puede pasar en la época seca.
 - **Casos raros del pronóstico:** si Open-Meteo devuelve horas incompletas, las ventanas `[t-2, t-1, t]` se arman por hora real (no por posición), igual que en el entrenamiento.
 - **Reglas de montaña:** sensación térmica contra la tabla de Environment Canada, umbrales del semáforo, ajuste a la altitud del punto clave (−6.5 °C/km, con tope de 1 km) con humedad recalculada, y ventanas de salida que se cortan si falta una hora.
 - **La app completa** arranca, calcula y cambia de ruta sin errores; sin pesos muestra un mensaje que dice qué falta.

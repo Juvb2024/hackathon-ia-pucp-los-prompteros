@@ -77,6 +77,20 @@ def semaforo(t_c, viento, st, rh):
     return nivel, "; ".join(motivos) if motivos else "condiciones favorables"
 
 
+NOVEDAD_UMBRAL = 2.5          # desvíos del promedio del dominio respecto de lo visto al entrenar
+
+
+def confianza(dif_T, dif_V, novedad):
+    """
+    Confianza por hora a partir de cuánto discrepan los 3 modelos de la mezcla (temperatura en K, viento en m/s)
+    y de si el GFS trae condiciones poco vistas en el entrenamiento. Orientativo.
+    """
+    dif_T, dif_V, novedad = (np.asarray(a, dtype=float) for a in (dif_T, dif_V, novedad))
+    nivel = np.where((dif_T < 1.0) & (dif_V < 1.5), 2, np.where((dif_T < 2.0) & (dif_V < 3.0), 1, 0))
+    nivel = np.where(novedad > NOVEDAD_UMBRAL, np.minimum(nivel, 1), nivel)
+    return np.array(["baja", "media", "alta"])[nivel]
+
+
 def celda_de(ruta, grid):
     """Celda de 3 km más cercana al punto clave y si cae dentro del dominio del modelo."""
     i = int(np.abs(grid["wrf_lats"] - ruta["lat"]).argmin())
