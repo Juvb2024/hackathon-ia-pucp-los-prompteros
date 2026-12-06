@@ -1,0 +1,41 @@
+"""
+Trazabilidad: huella (SHA-256) de cada pieza que va del dato al producto.
+Si alguien cambia un peso, un notebook o la app, la huella cambia y se nota.
+
+    python tools/manifiesto.py            # escribe MANIFIESTO.json
+    python tools/manifiesto.py --check    # verifica que nada cambió
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+PIEZAS = {
+    "1_notebook_validacion": ["train/ronda2.ipynb"],
+    "2_notebook_entrenamiento_final": ["train/final.ipynb"],
+    "3_pesos_y_estadisticas": sorted(str(p.relative_to(RAIZ)) for p in (RAIZ / "models").glob("v2_*")) + ["models/grid.npz"],
+    "4_producto": ["app/app.py", "app/modelo_v2.py", "app/modelo.py", "app/montana.py", "app/gfs_forecast.py"],
+}
+
+
+def sha(p):
+    return hashlib.sha256((RAIZ / p).read_bytes()).hexdigest()
+
+
+def construir():
+    return {etapa: {p: sha(p) for p in archivos} for etapa, archivos in PIEZAS.items()}
+
+
+if __name__ == "__main__":
+    actual = construir()
+    ruta = RAIZ / "MANIFIESTO.json"
+    if "--check" in sys.argv:
+        guardado = json.loads(ruta.read_text())
+        cambios = [p for e in actual for p, h in guardado.get(e, {}).items() if actual[e].get(p) != h]
+        print("Sin cambios ✅" if not cambios else f"Cambiaron: {cambios}")
+        sys.exit(1 if cambios else 0)
+    ruta.write_text(json.dumps(dict(envio_kaggle="submission_V2.csv · público 0.49874 · ronda2 final BLEND R2+E4+E2",
+                                    flujo="GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v2_*) → app/montana.py → app/app.py",
+                                    **actual), indent=2, ensure_ascii=False))
+    print("MANIFIESTO.json escrito")

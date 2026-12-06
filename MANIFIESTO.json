@@ -1,0 +1,32 @@
+{
+  "envio_kaggle": "submission_V2.csv · público 0.49874 · ronda2 final BLEND R2+E4+E2",
+  "flujo": "GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v2_*) → app/montana.py → app/app.py",
+  "1_notebook_validacion": {
+    "train/ronda2.ipynb": "74a2ce66722a22e92adac59f2095912eac874680d8ad2c2bdc1e1fb4680b2fd4"
+  },
+  "2_notebook_entrenamiento_final": {
+    "train/final.ipynb": "9c264ba891a75473ec54e24c9e194176df270282b781de4661ff345c299f949f"
+  },
+  "3_pesos_y_estadisticas": {
+    "models/v2_E2_ridge.npz": "c051dc84f55ab81d1bb00e07fd05558744d92483c95028f2385ba2c072bb07f5",
+    "models/v2_E4_seed0.pt": "6a603e972ba12e0e28653784e9d76a6abc2add258a1135e96c91af624aaf115e",
+    "models/v2_E4_seed1.pt": "81cf13231f950700f0a4d4ff846fe3936659113ee458a81d036354f4e6a70432",
+    "models/v2_E4_seed2.pt": "a18e9513f93ae6a361c459f4e490ef69d958a4cb7a1a6b0621fa79a474c71de5",
+    "models/v2_E4_stats.npz": "bd2fb0df5b78fa3e52b170b1159191b7993481841c05787ca3f1a0b94a5b1880",
+    "models/v2_R2_seed0.pt": "5c70bf5db6bb6c3dac8002f90a52f94da710b495a89531d8edb726e92254aa6c",
+    "models/v2_R2_seed1.pt": "7dddf6ad761ca1cdcf07ac2f98ceba537cdadf789954c96f7412037e91fc0179",
+    "models/v2_R2_seed2.pt": "0baa29958df2e303cc054d0dbedab0d1f74268e2652c76748dfd729a0fcdcdd4",
+    "models/v2_R2_seed3.pt": "935f5b67c3503e1d5d77369a919c0df533645ede34ac380a1906973615b50d96",
+    "models/v2_R2_seed4.pt": "3a0ac5849ed519c37cb3ef74d88e955894a4c5702c024c34d438b7176ddc92c2",
+    "models/v2_config.json": "2c48b0702ef142d47149c408c0faa08aeaf5bae3b7fc2ca94bac67e765265ac9",
+    "models/v2_stats.npz": "9988fd8373c825a44e817c9260440922131af9e4dba3d0c13902d59f54ebd8a6",
+    "models/grid.npz": "bc68f3fb1a4e1d1ab0f9dd7a67fb9cdd4c561b44fce545fcef8484d00228750e"
+  },
+  "4_producto": {
+    "app/app.py": "d9dad2fb499d139d63b46dcf0f65ceb4a1fca854c085e964c5fd8627ca022a4d",
+    "app/modelo_v2.py": "3d0157c1f54920495011b6a92c691564bbbbbe1aa7951e22ced5ace41dfad46d",
+    "app/modelo.py": "7b6b43afa11dc25ad706f3d3f3dad87b9cabacad0a9ea0a21e8c33e81507a9bb",
+    "app/montana.py": "5d5aa29c8b20837cb5cb46a4815691cb2698ba100e6485b2c56074465b507da3",
+    "app/gfs_forecast.py": "de39cd76bb9d87bd4b1afb05ca49ee6d97d3b4770638bafe65650a69728aa097"
+  }
+}
