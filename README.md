@@ -79,7 +79,7 @@ Qué se verifica:
 
 ## Equipo
 
-Los Prompteros · [completar integrantes]
+Los Prompteros · Carlos Villarreal, Joseph Romero, Gonzalo Salvador
 
 Video pitch: [pendiente] · App desplegada: [pendiente]
 
