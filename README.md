@@ -31,6 +31,7 @@ Proceso completo, con cada técnica medida igual:
 
 - [`train/submission_notebook.ipynb`](train/submission_notebook.ipynb) — v1: U-Net con relieve, 3 horas del GFS, ensamble de 3 semillas (0.466 público).
 - [`train/lab_tecnicas.ipynb`](train/lab_tecnicas.ipynb) — laboratorio: 6 técnicas en los mismos 2 cortes y mezcla por variable (0.486 público).
+- [`train/estres_modelo.ipynb`](train/estres_modelo.ipynb) — prueba de estrés del modelo (red team).
 - [`train/ronda2.ipynb`](train/ronda2.ipynb) — ronda 2: arquitectura v1 + EMA + variables del terreno + primer cálculo físico, mezclada con las mejores del laboratorio.
 
 Ingeniería de variables con criterio de montaña: altura relativa al terreno que "ve" el GFS, pendientes, orientación de la ladera, curvatura, posición valle/cresta a 2 escalas, temperatura corregida por altura y humedad recalculada conservando el vapor de agua. Solo se usa la data oficial de la competencia para entrenar.
@@ -55,7 +56,7 @@ La app descarga el GFS actual de Open-Meteo, lo guarda en caché por 3 horas y, 
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q tests        # 28 pruebas, sin necesitar la data de Kaggle (usan datos falsos con las mismas formas)
+python -m pytest -q tests        # 43 pruebas, sin necesitar la data de Kaggle (usan datos falsos con las mismas formas)
 ```
 
 Qué se verifica:
@@ -65,6 +66,8 @@ Qué se verifica:
 - **Reglas de montaña:** sensación térmica contra la tabla de Environment Canada, umbrales del semáforo, ajuste a la altitud del punto clave (−6.5 °C/km, con tope de 1 km) con humedad recalculada, y ventanas de salida que se cortan si falta una hora.
 - **La app completa** arranca, calcula y cambia de ruta sin errores; sin pesos muestra un mensaje que dice qué falta.
 - **Seguridad:** los pesos se cargan con `weights_only=True` (no ejecutan código), no hay claves en el repositorio (Open-Meteo no pide API key) y la data oficial no se sube: ni los `.npz` de Kaggle ni la grilla derivada (`models/grid.npz`, que cada quien genera en local).
+- **Pruebas de estrés (red team):** le damos a propósito datos malos — horas vacías, temperatura en °C en vez de Kelvin, viento imposible, horas repetidas o desordenadas, caché dañada, sin internet, pronósticos de pocas horas, todo en rojo — y comprobamos que la app **nunca muestra un pronóstico falso sin avisar**: omite o recorta lo dudoso con aviso, o se niega con un mensaje claro.
+- **Estrés del modelo con la data real:** [`train/estres_modelo.ipynb`](train/estres_modelo.ipynb) simula un cambio de estación exagerado (entrena con feb–abr y mide en junio), descompone el error en correlación y sesgos (Murphy, 1988), mete ruido al GFS, quita horas, prueba que +1 K en el GFS mueva la predicción de forma razonable y mide los peores casos (madrugadas, alturas, viento fuerte).
 - Las pruebas corren solas en GitHub Actions en cada cambio.
 
 ## Limitaciones

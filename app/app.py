@@ -17,7 +17,7 @@ import altair as alt
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
 from gfs_forecast import get_gfs_forecast                                    # noqa: E402
-from modelo import Downscaler, interpolar_gfs, cargar_grilla, ventanas       # noqa: E402
+from modelo import Downscaler, interpolar_gfs, cargar_grilla, ventanas, validar_gfs, DatosInvalidos  # noqa: E402
 import montana as M                                              # noqa: E402
 
 CACHE = Path(os.environ.get("RUTA_SEGURA_CACHE", APP / "cache" / "gfs_cache.npz"))
@@ -31,17 +31,20 @@ def modelo():
 
 @st.cache_data(ttl=3 * 3600, show_spinner="Descargando el pronóstico GFS y corriendo nuestro modelo…")
 def pronostico():
-    aviso = None
-    CACHE.parent.mkdir(exist_ok=True)
+    avisos = []
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
     try:
         X, t = get_gfs_forecast(forecast_hours=72, past_hours=2, cache_path=str(CACHE), cache_max_age_h=3)
-    except Exception as e:                      # Open-Meteo caído: usamos la última descarga guardada
-        if not CACHE.exists():
-            raise
-        d = np.load(CACHE); X, t = d["X"], d["times"]
-        aviso = f"No pudimos actualizar el pronóstico ({type(e).__name__}); mostramos la última descarga guardada."
-    if len(X) < 3:
-        raise ValueError("el pronóstico GFS llegó vacío o incompleto")
+    except Exception as e:                      # Open-Meteo caído o caché dañada
+        try:
+            d = np.load(CACHE); X, t = d["X"], d["times"]
+            avisos.append(f"No pudimos actualizar el pronóstico ({type(e).__name__}); mostramos la última descarga guardada.")
+        except Exception:
+            CACHE.unlink(missing_ok=True)       # caché dañada: se borra para que la próxima vez se descargue limpia
+            raise e
+    X, t, av = validar_gfs(X, t)                # control de calidad: nunca mostrar un pronóstico físicamente imposible
+    avisos += av
+    aviso = " ".join(avisos) or None
     Xw = ventanas(X, t)                         # [t-2, t-1, t] buscando por hora real: robusto a horas faltantes
     Xw, tw = Xw[2:], np.asarray(t)[2:]          # desde la hora actual: las 2 primeras solo sirven de historia
     ahora = datetime.now(timezone.utc).strftime("%Y%m%d%H")
@@ -81,7 +84,10 @@ with st.sidebar:
 try:
     Y, G, tw, aviso = pronostico()
 except Exception as e:                          # sin internet y sin caché, o pronóstico vacío
-    st.error(f"No pudimos obtener el pronóstico ({type(e).__name__}). Revisa tu conexión e intenta en unos minutos.")
+    if isinstance(e, DatosInvalidos):           # el pronóstico llegó, pero no es creíble
+        st.error(f"El pronóstico recibido no pasó el control de calidad ({e}). Intenta en unos minutos.")
+    else:
+        st.error(f"No pudimos obtener el pronóstico ({type(e).__name__}). Revisa tu conexión e intenta en unos minutos.")
     st.stop()
 if aviso: st.warning(aviso)
 st.caption(f"Pronóstico GFS de {M.a_lima(tw[0]):%a %d/%m %H}:00 a {M.a_lima(tw[-1]):%a %d/%m %H}:00 (hora de Lima).")
@@ -142,7 +148,7 @@ st.subheader("Mapa a 3 km")
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-k = st.slider("Hora del mapa", 0, len(df) - 1, 0, format="%d h desde ahora")
+k = st.slider("Hora del mapa", 0, len(df) - 1, 0, format="%d h desde ahora") if len(df) > 1 else 0
 var = st.radio("Variable", ["Temperatura", "Viento", "Humedad"], horizontal=True)
 lats, lons = grid["wrf_lats"], grid["wrf_lons"]
 ext = [lons.min(), lons.max(), lats.min(), lats.max()]

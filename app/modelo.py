@@ -42,6 +42,50 @@ def cargar_grilla():
 
 
 # --------------------------------------------------------------------------
+# Control de calidad del GFS antes de pasarlo al modelo
+# --------------------------------------------------------------------------
+class DatosInvalidos(ValueError):
+    """El pronóstico no tiene sentido físico: mejor no mostrar nada que mostrar algo falso."""
+
+
+RANGOS = {"RH": (0.0, 100.0), "T": (180.0, 330.0), "U": (-60.0, 60.0), "V": (-60.0, 60.0)}   # unidades: %, K, m/s
+
+
+def validar_gfs(X, times):
+    """
+    Ordena por hora, quita horas repetidas y horas con datos vacíos, y revisa rangos físicos.
+    Devuelve (X, times, avisos). Lanza DatosInvalidos si los datos no son creíbles (p. ej. temperatura en °C).
+    """
+    X = np.asarray(X, dtype=np.float32); t = np.asarray(times).astype(str)
+    if X.ndim != 4 or X.shape[1:] != (17, 13, 4) or len(X) != len(t):
+        raise DatosInvalidos(f"forma inesperada del GFS: {X.shape} con {len(t)} horas")
+    avisos = []
+    orden = np.argsort(t, kind="stable")
+    X, t = X[orden], t[orden]
+    _, ult = np.unique(t[::-1], return_index=True)              # si una hora viene repetida, queda la última
+    keep = np.sort(len(t) - 1 - ult)
+    if len(keep) < len(t):
+        avisos.append(f"{len(t) - len(keep)} hora(s) repetida(s) en el pronóstico: se usó la última versión.")
+    X, t = X[keep], t[keep]
+    ok = np.isfinite(X).all(axis=(1, 2, 3))
+    if (~ok).any():
+        avisos.append(f"{int((~ok).sum())} hora(s) con datos incompletos: se omitieron.")
+    X, t = X[ok], t[ok]
+    if len(X) == 0:
+        raise DatosInvalidos("el pronóstico no trae ninguna hora completa")
+    if np.median(X[..., 1]) < 100:
+        raise DatosInvalidos("la temperatura parece estar en °C y el modelo espera Kelvin")
+    for v, (lo, hi) in RANGOS.items():
+        k = VARS.index(v); fuera = (X[..., k] < lo - (1 if v == "RH" else 0)) | (X[..., k] > hi + (1 if v == "RH" else 0))
+        if fuera.mean() > 0.01:
+            raise DatosInvalidos(f"{v} fuera de rango físico en {fuera.mean():.0%} de los datos")
+        if fuera.any():
+            avisos.append(f"{v}: {int(fuera.sum())} valor(es) fuera de rango se recortaron al límite físico.")
+        X[..., k] = np.clip(X[..., k], lo, hi)
+    return X, t, avisos
+
+
+# --------------------------------------------------------------------------
 # Ventanas [t-2, t-1, t] por HORA REAL (no por posición en el arreglo)
 # --------------------------------------------------------------------------
 def ventanas(X, times):
