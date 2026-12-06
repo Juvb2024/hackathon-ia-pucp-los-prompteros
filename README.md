@@ -4,7 +4,7 @@
 
 > **¿Subo mañana y a qué hora?** Pronóstico hora por hora a **3 km** para guías y andinistas de la Cordillera Blanca, hecho con nuestro modelo de downscaling (GFS 27 km → 3 km).
 
-> 🚧 **Versión en construcción** (6 dic). La app ya corre la mezcla final (R2 + E4 + E2). Faltan: subir los pesos a `models/`, link de la app desplegada y video.
+> 🚧 **Versión en construcción** (6 dic). La app corre la mezcla final (R2 + E4 + E2) y sus pesos ya están en `models/`. Faltan: link de la app desplegada y video.
 
 ## Para quién y qué resuelve
 
