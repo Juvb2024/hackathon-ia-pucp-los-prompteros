@@ -4,7 +4,7 @@
 
 > **¿Subo mañana y a qué hora?** Pronóstico hora por hora a **3 km** para guías y andinistas de la Cordillera Blanca, hecho con nuestro modelo de downscaling (GFS 27 km → 3 km).
 
-> 🚧 **Versión en construcción** (6 dic). La app corre la mezcla final (R2 + E4 + E2) y sus pesos ya están en `models/`. Faltan: link de la app desplegada y video.
+> **App en vivo: https://ruta-segura-cordillera.streamlit.app** · Falta: link del video.
 
 ## Para quién y qué resuelve
 
@@ -81,7 +81,7 @@ Qué se verifica:
 
 Los Prompteros · Carlos Villarreal, Joseph Romero, Gonzalo Salvador
 
-Video pitch: [pendiente] · App desplegada: [pendiente]
+Video pitch: [pendiente] · App desplegada: https://ruta-segura-cordillera.streamlit.app
 
 ## Referencia
 

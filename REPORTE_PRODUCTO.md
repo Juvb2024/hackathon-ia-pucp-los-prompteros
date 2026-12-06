@@ -1,7 +1,7 @@
 # Reporte del producto · Los Prompteros
 
 **Integrantes:** Carlos Villarreal, Joseph Romero, Gonzalo Salvador
-**Producto:** **Ruta Segura · Cordillera Blanca** — [link a la app desplegada: pendiente] · también se ejecuta en local (ver README)
+**Producto:** **Ruta Segura · Cordillera Blanca** — **https://ruta-segura-cordillera.streamlit.app** · también se ejecuta en local (ver README)
 **Video pitch:** [link: pendiente]
 
 ---
