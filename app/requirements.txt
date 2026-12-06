@@ -1,0 +1,10 @@
+# Dependencias SOLO de la app (las usa Streamlit Community Cloud). torch en versión CPU: más liviano y suficiente.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+numpy>=1.24,<2.3
+pandas>=2.0
+scipy>=1.10
+matplotlib>=3.7
+requests>=2.31
+streamlit>=1.40
+altair>=5.0

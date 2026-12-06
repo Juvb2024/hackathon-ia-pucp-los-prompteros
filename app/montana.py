@@ -33,6 +33,25 @@ def a_lima(t_utc):
     return datetime.strptime(str(t_utc), "%Y%m%d%H") - timedelta(hours=5)
 
 
+DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def fecha_es(dt, hora=True):
+    """'mié 09/12 05:00' (o sin hora): no depende del idioma del servidor."""
+    dt = pd.Timestamp(dt)
+    return f"{DIAS[dt.weekday()]} {dt:%d/%m}" + (f" {dt:%H}:00" if hora else "")
+
+
+def grados(x):
+    """Redondea sin mostrar '-0' (−0.3 °C se muestra como 0 °C)."""
+    return f"{int(round(float(x))) or 0}"
+
+
+def miles(n):
+    """4703 -> '4.703' (separador de miles peruano, sin tocar el resto del texto)."""
+    return f"{n:,.0f}".replace(",", ".")
+
+
 def esat(t_c):
     """Presión de vapor de saturación (hPa), fórmula de Magnus."""
     return 6.112 * np.exp(17.67 * t_c / (t_c + 243.5))

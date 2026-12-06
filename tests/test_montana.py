@@ -89,3 +89,13 @@ def test_tabla_ruta_columnas_y_ajuste():
 def test_confianza_por_discrepancia_y_novedad():
     assert list(M.confianza([0.5, 1.5, 3.0], [1.0, 2.0, 1.0], [0, 0, 0])) == ["alta", "media", "baja"]
     assert list(M.confianza([0.5], [1.0], [3.0])) == ["media"]            # condiciones poco vistas: nunca "alta"
+
+
+def test_fecha_y_miles_en_espanol():
+    assert M.fecha_es(pd.Timestamp("2026-12-09 05:00")) == "mié 09/12 05:00"
+    assert M.fecha_es(pd.Timestamp("2026-12-06"), hora=False) == "dom 06/12"
+    assert M.miles(4703.4) == "4.703"
+
+
+def test_grados_sin_menos_cero():
+    assert M.grados(-0.3) == "0" and M.grados(-0.6) == "-1" and M.grados(4.5) in ("4", "5")

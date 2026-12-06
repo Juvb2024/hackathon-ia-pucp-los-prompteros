@@ -5,9 +5,8 @@ data/*
 *.csv
 # Excepción: estadísticas de normalización y grilla del modelo final (pequeñas, las carga la app)
 !models/*.npz
-# La grilla (relieve y coordenadas) sale directo de static.npz, que es data oficial: no se sube.
-# Cada quien la genera con `python app/preparar_grilla.py`.
-models/grid.npz
+# models/grid.npz (relieve y coordenadas, sale de static.npz) SÍ se sube: la organización lo permitió
+# para poder desplegar la app. El resto de la data oficial (train/test/static) no se sube.
 
 # Caché del GFS y salidas del producto
 gfs_cache.npz

@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import streamlit as st
 import altair as alt
 
@@ -84,7 +83,7 @@ with st.sidebar:
     st.header("Tu ruta")
     nombre = st.selectbox("Elige la ruta", [r["nombre"] for r in rutas])
     ruta = next(r for r in rutas if r["nombre"] == nombre)
-    st.write(f"**{ruta['tipo']}** · punto clave a ~{ruta['alt']:,} m".replace(",", "."))
+    st.write(f"**{ruta['tipo']}** · punto clave a ~{M.miles(ruta['alt'])} m")
     horas = st.slider("Horas a mostrar", 24, 72, 48, step=12)
     st.divider()
     st.caption("Umbrales orientativos: viento ámbar ≥ 29 km/h, rojo ≥ 43 km/h · sensación térmica ámbar ≤ −10 °C, rojo ≤ −20 °C. "
@@ -99,7 +98,7 @@ except Exception as e:                          # sin internet y sin caché, o p
         st.error(f"No pudimos obtener el pronóstico ({type(e).__name__}). Revisa tu conexión e intenta en unos minutos.")
     st.stop()
 if aviso: st.warning(aviso)
-st.caption(f"Pronóstico GFS de {M.a_lima(tw[0]):%a %d/%m %H}:00 a {M.a_lima(tw[-1]):%a %d/%m %H}:00 (hora de Lima).")
+st.caption(f"Pronóstico GFS de {M.fecha_es(M.a_lima(tw[0]))} a {M.fecha_es(M.a_lima(tw[-1]))} (hora de Lima).")
 i, j, _ = M.celda_de(ruta, grid)
 alt_celda = float(grid["dem"][i, j])
 df = M.tabla_ruta(Y, G, tw, i, j, alt_ruta=ruta["alt"], alt_celda=alt_celda)
@@ -119,7 +118,7 @@ for k, (dia, g) in enumerate(df.groupby(df["hora"].dt.date)):
     v = M.mejores_ventanas(g.reset_index(drop=True), desde=desde, hasta=hasta)
     peor = g.loc[g["nivel"].map({"verde": 0, "ámbar": 1, "rojo": 2}).idxmax()]
     with cols[k]:
-        st.markdown(f"**{pd.Timestamp(dia).strftime('%a %d/%m')}**")
+        st.markdown(f"**{M.fecha_es(dia, hora=False)}**")
         if v:
             a, b = v[0]
             conf = ""
@@ -127,9 +126,11 @@ for k, (dia, g) in enumerate(df.groupby(df["hora"].dt.date)):
                 vent = g[(g["hora"] >= a) & (g["hora"] <= b)]["confianza"]
                 conf = f" · confianza {'baja' if (vent == 'baja').any() else 'media' if (vent == 'media').any() else 'alta'}"
             st.success(f"Mejor ventana: **{a:%H}:00 – {b:%H}:59**{conf}")
+        elif not g["hora"].dt.hour.between(desde, hasta).any():
+            st.info(f"Fuera del horario de salida ({desde}:00–{hasta}:00): mira el día siguiente.")
         else:
             st.error(f"Sin ventana segura entre {desde}:00 y {hasta}:00")
-        st.caption(f"Mín. {g['temp_c'].min():.0f} °C · sensación mín. {g['sensacion_c'].min():.0f} °C · "
+        st.caption(f"Mín. {M.grados(g['temp_c'].min())} °C · sensación mín. {M.grados(g['sensacion_c'].min())} °C · "
                    f"viento máx. {g['viento_kmh'].max()} km/h. Peor momento: {peor['hora']:%H}:00 ({peor['motivo']}).")
 
 # ---------------- Semáforo hora por hora ----------------
@@ -150,18 +151,18 @@ viento = base.mark_area(opacity=0.5).encode(y=alt.Y("viento_kmh:Q", title="Vient
 st.altair_chart(viento.properties(height=150), width='stretch')
 
 with st.expander("Ver tabla completa"):
-    st.dataframe(df.assign(hora=df["hora"].dt.strftime("%a %d %H:00")), hide_index=True, width='stretch')
+    st.dataframe(df.assign(hora=df["hora"].map(M.fecha_es)), hide_index=True, width='stretch')
 
 # ---------------- Por qué 3 km importa ----------------
 st.subheader("¿Por qué no basta con el pronóstico global?")
 dif = (df["temp_c"] - df["temp_gfs_c"])
 c1, c2, c3 = st.columns(3)
 c1.metric("Diferencia media de temperatura", f"{dif.mean():+.1f} °C", help="Nuestro modelo (3 km) menos el GFS global (27 km) en tu ruta")
-c2.metric("Mínima según GFS global", f"{df['temp_gfs_c'].min():.0f} °C")
-c3.metric("Mínima según nuestro modelo", f"{df['temp_c'].min():.0f} °C")
+c2.metric("Mínima según GFS global", f"{M.grados(df['temp_gfs_c'].min())} °C")
+c3.metric("Mínima según nuestro modelo", f"{M.grados(df['temp_c'].min())} °C")
 st.caption(f"El GFS ve celdas de ~27 km que mezclan valle, puna y nevado. Nuestro modelo baja a celdas de 3 km "
-           f"(la celda de tu ruta está a ~{alt_celda:,.0f} m) y luego ajustamos la temperatura a la altitud del punto "
-           f"clave (~{ruta['alt']:,} m) con la tasa estándar de 6.5 °C por km.".replace(",", "."))
+           f"(la celda de tu ruta está a ~{M.miles(alt_celda)} m) y luego ajustamos la temperatura a la altitud del punto "
+           f"clave (~{M.miles(ruta['alt'])} m) con la tasa estándar de 6.5 °C por km.")
 
 # ---------------- Mapa ----------------
 st.subheader("Mapa a 3 km")
@@ -181,7 +182,7 @@ ax.contour(np.linspace(ext[0], ext[1], 35), np.linspace(ext[2], ext[3], 70), gri
            colors="k", linewidths=0.4, alpha=0.5)
 for r in rutas:
     ax.plot(r["lon"], r["lat"], "k^" if r is not ruta else "r^", ms=7 if r is not ruta else 11)
-ax.set_title(f"{var} · {df['hora'].iloc[k]:%a %d %H}:00 (Lima)")
+ax.set_title(f"{var} · {M.fecha_es(df['hora'].iloc[k])} (Lima)")
 fig.colorbar(im, ax=ax, shrink=0.6, label={"Temperatura": "°C", "Viento": "km/h", "Humedad": "%"}[var])
 st.pyplot(fig, width='content')
 
