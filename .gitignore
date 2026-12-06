@@ -3,9 +3,12 @@ data/*
 !data/README.md
 *.npz
 *.csv
+# Excepción: estadísticas de normalización y grilla del modelo final (pequeñas, las carga la app)
+!models/*.npz
 
 # Caché del GFS y salidas del producto
 gfs_cache.npz
+app/cache/
 salidas/
 
 # Python

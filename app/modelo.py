@@ -1,0 +1,122 @@
+"""
+Los Prompteros · Hackathon IA PUCP 2026
+Núcleo del producto: EL MISMO modelo de downscaling que enviamos a Kaggle.
+
+    predecir(Xw, times) -> (N, 70, 35, 4)  mapas a 3 km de RH (%), T (K), U, V (m/s)
+                                            fila 0 = sur, columna 0 = oeste (como en Kaggle)
+
+Carga los pesos y las estadísticas de normalización guardados por el notebook de
+entrenamiento (train/submission_notebook.ipynb) en la carpeta models/.
+"""
+from pathlib import Path
+import json
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+RAIZ = Path(__file__).resolve().parent.parent
+MODELS = RAIZ / "models"
+VARS = ["RH", "T", "U", "V"]
+
+
+def cargar_grilla():
+    """Coordenadas de ambas grillas y relieve (models/grid.npz, generado desde static.npz)."""
+    for ruta in [MODELS / "grid.npz", RAIZ / "data" / "static.npz"]:
+        if ruta.exists():
+            d = np.load(ruta)
+            return {k: d[k] for k in ["dem", "gfs_lats", "gfs_lons", "wrf_lats", "wrf_lons"]}
+    raise FileNotFoundError("Falta models/grid.npz (o data/static.npz). Ver README.")
+
+
+# --------------------------------------------------------------------------
+# Arquitectura v1 (idéntica a la del notebook de entrenamiento)
+# --------------------------------------------------------------------------
+def _block(ci, co):
+    return nn.Sequential(nn.Conv2d(ci, co, 3, padding=1), nn.GroupNorm(8, co), nn.GELU(),
+                         nn.Conv2d(co, co, 3, padding=1), nn.GroupNorm(8, co), nn.GELU())
+
+
+class NetV1(nn.Module):
+    def __init__(self, grid, static, w=64):
+        super().__init__()
+        self.register_buffer("GRID", grid)
+        self.register_buffer("STATIC_T", static)
+        self.enc = nn.Sequential(nn.Conv2d(14, w, 3, padding=1), nn.GELU(),
+                                 nn.Conv2d(w, w, 3, padding=1), nn.GELU(),
+                                 nn.Conv2d(w, w, 3, padding=1), nn.GELU())
+        self.static = nn.Parameter(torch.zeros(1, 8, 70, 35))
+        cin = w + 12 + 5 + 8 + 2
+        self.d0 = _block(cin, w); self.d1 = _block(w, 2 * w); self.d2 = _block(2 * w, 3 * w); self.mid = _block(3 * w, 4 * w)
+        self.u2 = _block(7 * w, 3 * w); self.u1 = _block(5 * w, 2 * w); self.u0 = _block(3 * w, w)
+        self.out = nn.Conv2d(w, 4, 1)
+
+    def forward(self, x, h):
+        B = x.shape[0]
+        x = x.permute(0, 1, 4, 2, 3).reshape(B, 12, 17, 13)
+        ang = 2 * np.pi * h / 24
+        hh = torch.stack([torch.sin(ang), torch.cos(ang)], 1)[..., None, None]
+        f = self.enc(torch.cat([x, hh.expand(B, 2, 17, 13)], 1))
+        g = self.GRID.expand(B, -1, -1, -1)
+        f = F.grid_sample(f, g, align_corners=True)
+        xr = F.grid_sample(x, g, align_corners=True)
+        f = torch.cat([f, xr, self.STATIC_T.expand(B, -1, -1, -1), self.static.expand(B, -1, -1, -1),
+                       hh.expand(B, 2, 70, 35)], 1)
+        f = F.pad(f, (0, 5, 0, 2), mode="replicate")
+        e0 = self.d0(f); e1 = self.d1(F.avg_pool2d(e0, 2)); e2 = self.d2(F.avg_pool2d(e1, 2))
+        m = self.mid(F.avg_pool2d(e2, 2))
+        up = lambda a, r: F.interpolate(a, size=r.shape[-2:], mode="bilinear", align_corners=False)
+        d = self.u2(torch.cat([up(m, e2), e2], 1)); d = self.u1(torch.cat([up(d, e1), e1], 1))
+        d = self.u0(torch.cat([up(d, e0), e0], 1))
+        return self.out(d)[..., :70, :35].permute(0, 2, 3, 1)
+
+
+class Downscaler:
+    """Carga el ensamble guardado en models/ y predice mapas a 3 km."""
+
+    def __init__(self, version="unet_v1"):
+        self.grid = cargar_grilla()
+        cfg = json.loads((MODELS / f"{version}_config.json").read_text())
+        S = np.load(MODELS / f"{version}_stats.npz")
+        self.S = {k: S[k] for k in S.files}
+        glat, glon = self.grid["gfs_lats"], self.grid["gfs_lons"]
+        LAT, LON = np.meshgrid(self.grid["wrf_lats"], self.grid["wrf_lons"], indexing="ij")
+        gy = (LAT - glat[0]) / (glat[-1] - glat[0]) * 2 - 1
+        gx = (LON - glon[0]) / (glon[-1] - glon[0]) * 2 - 1
+        G = torch.tensor(np.stack([gx, gy], -1)[None], dtype=torch.float32)
+        ST = torch.tensor(self.S["static"], dtype=torch.float32)[None]
+        self.models = []
+        for s in cfg["seeds"]:
+            m = NetV1(G, ST, cfg["width"])
+            sd = torch.load(MODELS / f"{version}_seed{s}.pt", map_location="cpu")
+            r = m.load_state_dict(sd, strict=False)
+            assert not r.unexpected_keys and set(r.missing_keys) <= {"GRID", "STATIC_T"}, r
+            m.eval(); self.models.append(m)
+        self.version = version
+
+    @torch.no_grad()
+    def predecir(self, Xw, times, bs=24):
+        h_all = np.array([int(str(t)[-2:]) for t in times])
+        out = []
+        for s in range(0, len(Xw), bs):
+            x = torch.tensor((Xw[s:s + bs] - self.S["mu_x"]) / self.S["sd_x"], dtype=torch.float32)
+            h = torch.tensor(h_all[s:s + bs], dtype=torch.float32)
+            a = torch.stack([m(x, h) for m in self.models]).mean(0).numpy()
+            out.append(self.S["clim"][h_all[s:s + bs]] + a * self.S["anom_sd"])
+        Y = np.concatenate(out).astype(np.float32)
+        Y[..., 0] = np.clip(Y[..., 0], 0, 100)
+        return Y
+
+
+def interpolar_gfs(Xt, grid):
+    """GFS (N,17,13,4) -> grilla WRF (N,70,35,4) por interpolación bilineal: 'lo que dice el GFS'."""
+    lat_g = grid["gfs_lats"][::-1]; Xs = Xt[:, ::-1]
+    lon_g = grid["gfs_lons"]
+    fi = np.interp(grid["wrf_lats"], lat_g, np.arange(len(lat_g)))
+    fj = np.interp(grid["wrf_lons"], lon_g, np.arange(len(lon_g)))
+    i0 = np.clip(np.floor(fi).astype(int), 0, len(lat_g) - 2); di = (fi - i0)[None, :, None, None]
+    j0 = np.clip(np.floor(fj).astype(int), 0, len(lon_g) - 2); dj = (fj - j0)[None, None, :, None]
+    A = Xs[:, i0][:, :, j0]; B = Xs[:, i0][:, :, j0 + 1]
+    C = Xs[:, i0 + 1][:, :, j0]; D = Xs[:, i0 + 1][:, :, j0 + 1]
+    return ((A * (1 - dj) + B * dj) * (1 - di) + (C * (1 - dj) + D * dj) * di).astype(np.float32)
