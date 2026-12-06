@@ -51,6 +51,22 @@ streamlit run app/app.py
 
 La app descarga el GFS actual de Open-Meteo, lo guarda en caché por 3 horas y, si Open-Meteo falla, usa la última descarga guardada y lo avisa.
 
+## Calidad, pruebas y seguridad
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q tests        # 28 pruebas, sin necesitar la data de Kaggle (usan datos falsos con las mismas formas)
+```
+
+Qué se verifica:
+
+- **Mismo modelo que en Kaggle:** una prueba toma la clase de la red *tal cual* del notebook de entrenamiento, guarda sus pesos y comprueba que la app los carga capa por capa.
+- **Casos raros del pronóstico:** si Open-Meteo devuelve horas incompletas, las ventanas `[t-2, t-1, t]` se arman por hora real (no por posición), igual que en el entrenamiento.
+- **Reglas de montaña:** sensación térmica contra la tabla de Environment Canada, umbrales del semáforo, ajuste a la altitud del punto clave (−6.5 °C/km, con tope de 1 km) con humedad recalculada, y ventanas de salida que se cortan si falta una hora.
+- **La app completa** arranca, calcula y cambia de ruta sin errores; sin pesos muestra un mensaje que dice qué falta.
+- **Seguridad:** los pesos se cargan con `weights_only=True` (no ejecutan código), no hay claves en el repositorio (Open-Meteo no pide API key) y la data oficial no se sube: ni los `.npz` de Kaggle ni la grilla derivada (`models/grid.npz`, que cada quien genera en local).
+- Las pruebas corren solas en GitHub Actions en cada cambio.
+
 ## Limitaciones
 
 - Umbrales del semáforo **orientativos** (viento ámbar ≥ 29 km/h, rojo ≥ 43 km/h; sensación térmica ámbar ≤ −10 °C, rojo ≤ −20 °C). No reemplazan el criterio del guía ni los avisos oficiales.

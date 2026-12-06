@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Instalar dependencias (torch solo CPU)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+      - name: Revisión estática
+        run: python -m pyflakes app/app.py app/modelo.py app/montana.py app/preparar_grilla.py tests   # gfs_forecast.py y ejemplo_producto.py son de la plantilla oficial
+      - name: Pruebas
+        run: python -m pytest -q tests

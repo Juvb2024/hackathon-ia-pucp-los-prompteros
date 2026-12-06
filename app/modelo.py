@@ -2,32 +2,62 @@
 Los Prompteros · Hackathon IA PUCP 2026
 Núcleo del producto: EL MISMO modelo de downscaling que enviamos a Kaggle.
 
-    predecir(Xw, times) -> (N, 70, 35, 4)  mapas a 3 km de RH (%), T (K), U, V (m/s)
-                                            fila 0 = sur, columna 0 = oeste (como en Kaggle)
+    Downscaler().predecir(Xw, times) -> (N, 70, 35, 4)  mapas a 3 km de RH (%), T (K), U, V (m/s)
+                                                         fila 0 = sur, columna 0 = oeste (como en Kaggle)
 
-Carga los pesos y las estadísticas de normalización guardados por el notebook de
-entrenamiento (train/submission_notebook.ipynb) en la carpeta models/.
+Carga los pesos y las estadísticas de normalización que guarda el notebook de
+entrenamiento en models/. La carpeta se puede cambiar con la variable de entorno
+RUTA_SEGURA_MODELS (la usan los tests).
 """
-from pathlib import Path
 import json
+import os
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 RAIZ = Path(__file__).resolve().parent.parent
-MODELS = RAIZ / "models"
 VARS = ["RH", "T", "U", "V"]
 
 
+def carpeta_modelos():
+    return Path(os.environ.get("RUTA_SEGURA_MODELS", RAIZ / "models"))
+
+
+class ModeloNoDisponible(FileNotFoundError):
+    """Faltan pesos, estadísticas o grilla: el mensaje dice qué hacer."""
+
+
 def cargar_grilla():
-    """Coordenadas de ambas grillas y relieve (models/grid.npz, generado desde static.npz)."""
-    for ruta in [MODELS / "grid.npz", RAIZ / "data" / "static.npz"]:
+    """Coordenadas de ambas grillas y relieve: models/grid.npz o, si no existe, data/static.npz."""
+    for ruta in [carpeta_modelos() / "grid.npz", RAIZ / "data" / "static.npz"]:
         if ruta.exists():
             d = np.load(ruta)
             return {k: d[k] for k in ["dem", "gfs_lats", "gfs_lons", "wrf_lats", "wrf_lons"]}
-    raise FileNotFoundError("Falta models/grid.npz (o data/static.npz). Ver README.")
+    raise ModeloNoDisponible("Falta la grilla: pon static.npz (de Kaggle) en data/ y corre "
+                             "`python app/preparar_grilla.py`. Ver README.")
+
+
+# --------------------------------------------------------------------------
+# Ventanas [t-2, t-1, t] por HORA REAL (no por posición en el arreglo)
+# --------------------------------------------------------------------------
+def ventanas(X, times):
+    """
+    Igual que en el entrenamiento: para cada hora t toma t-2, t-1 y t buscando por fecha.
+    Si falta una hora (Open-Meteo a veces devuelve horas incompletas y se descartan),
+    usa la propia hora t, que es lo mismo que hizo el notebook con los huecos del train.
+    """
+    ts = pd.to_datetime(np.asarray(times).astype(str), format="%Y%m%d%H")
+    pos = {k: i for i, k in enumerate(ts)}
+    out = np.empty((len(X), 3) + X.shape[1:], np.float32)
+    for i, k in enumerate(ts):
+        for j, lag in enumerate([2, 1, 0]):
+            idx = pos.get(k - pd.Timedelta(hours=lag))
+            out[i, j] = X[idx] if idx is not None else X[i]
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -76,9 +106,14 @@ class Downscaler:
     """Carga el ensamble guardado en models/ y predice mapas a 3 km."""
 
     def __init__(self, version="unet_v1"):
+        M = carpeta_modelos()
+        faltan = [p.name for p in [M / f"{version}_config.json", M / f"{version}_stats.npz"] if not p.exists()]
+        if faltan:
+            raise ModeloNoDisponible(f"Faltan {', '.join(faltan)} en models/. Descomprime ahí los pesos "
+                                     "que genera el notebook de entrenamiento (ver models/README.md).")
         self.grid = cargar_grilla()
-        cfg = json.loads((MODELS / f"{version}_config.json").read_text())
-        S = np.load(MODELS / f"{version}_stats.npz")
+        cfg = json.loads((M / f"{version}_config.json").read_text())
+        S = np.load(M / f"{version}_stats.npz")
         self.S = {k: S[k] for k in S.files}
         glat, glon = self.grid["gfs_lats"], self.grid["gfs_lons"]
         LAT, LON = np.meshgrid(self.grid["wrf_lats"], self.grid["wrf_lons"], indexing="ij")
@@ -88,16 +123,20 @@ class Downscaler:
         ST = torch.tensor(self.S["static"], dtype=torch.float32)[None]
         self.models = []
         for s in cfg["seeds"]:
+            ruta = M / f"{version}_seed{s}.pt"
+            if not ruta.exists():
+                raise ModeloNoDisponible(f"Falta {ruta.name} en models/.")
             m = NetV1(G, ST, cfg["width"])
-            sd = torch.load(MODELS / f"{version}_seed{s}.pt", map_location="cpu")
+            sd = torch.load(ruta, map_location="cpu", weights_only=True)   # solo tensores: no ejecuta código del archivo
             r = m.load_state_dict(sd, strict=False)
-            assert not r.unexpected_keys and set(r.missing_keys) <= {"GRID", "STATIC_T"}, r
+            if r.unexpected_keys or not set(r.missing_keys) <= {"GRID", "STATIC_T"}:
+                raise ModeloNoDisponible(f"{ruta.name} no coincide con la arquitectura v1: {r}")
             m.eval(); self.models.append(m)
         self.version = version
 
     @torch.no_grad()
     def predecir(self, Xw, times, bs=24):
-        h_all = np.array([int(str(t)[-2:]) for t in times])
+        h_all = np.array([int(str(t)[-2:]) for t in times])          # hora UTC, igual que en el entrenamiento
         out = []
         for s in range(0, len(Xw), bs):
             x = torch.tensor((Xw[s:s + bs] - self.S["mu_x"]) / self.S["sd_x"], dtype=torch.float32)

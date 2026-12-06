@@ -4,9 +4,10 @@ Los Prompteros · Hackathon IA PUCP 2026
 
     streamlit run app/app.py
 """
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -15,11 +16,11 @@ import altair as alt
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
-from gfs_forecast import get_gfs_forecast, make_windows          # noqa: E402
-from modelo import Downscaler, interpolar_gfs, cargar_grilla     # noqa: E402
+from gfs_forecast import get_gfs_forecast                                    # noqa: E402
+from modelo import Downscaler, interpolar_gfs, cargar_grilla, ventanas       # noqa: E402
 import montana as M                                              # noqa: E402
 
-CACHE = APP / "cache" / "gfs_cache.npz"
+CACHE = Path(os.environ.get("RUTA_SEGURA_CACHE", APP / "cache" / "gfs_cache.npz"))
 st.set_page_config(page_title="Ruta Segura · Cordillera Blanca", page_icon="🏔️", layout="wide")
 
 
@@ -39,8 +40,14 @@ def pronostico():
             raise
         d = np.load(CACHE); X, t = d["X"], d["times"]
         aviso = f"No pudimos actualizar el pronóstico ({type(e).__name__}); mostramos la última descarga guardada."
-    Xw, tw = make_windows(X, t)
-    Xw, tw = Xw[2:], tw[2:]                     # desde la hora actual: las 2 primeras solo sirven de historia
+    if len(X) < 3:
+        raise ValueError("el pronóstico GFS llegó vacío o incompleto")
+    Xw = ventanas(X, t)                         # [t-2, t-1, t] buscando por hora real: robusto a horas faltantes
+    Xw, tw = Xw[2:], np.asarray(t)[2:]          # desde la hora actual: las 2 primeras solo sirven de historia
+    ahora = datetime.now(timezone.utc).strftime("%Y%m%d%H")
+    futuras = tw >= ahora                       # con una caché vieja, no mostramos horas que ya pasaron
+    if futuras.any():
+        Xw, tw = Xw[futuras], tw[futuras]
     m = modelo()
     Y = m.predecir(Xw, tw)
     G = interpolar_gfs(Xw[:, -1], m.grid)
@@ -50,9 +57,8 @@ def pronostico():
 try:
     grid = cargar_grilla()
     modelo()
-except FileNotFoundError as e:
-    st.error(f"Falta un archivo del modelo: {e}. Sigue los pasos de instalación del README (pesos en models/ y "
-             "`python app/preparar_grilla.py`).")
+except FileNotFoundError as e:                 # incluye ModeloNoDisponible: el mensaje dice qué falta
+    st.error(f"La app no puede arrancar todavía: {e}")
     st.stop()
 rutas = [r for r in M.RUTAS if M.celda_de(r, grid)[2]]
 if not rutas:
@@ -72,8 +78,13 @@ with st.sidebar:
     st.caption("Umbrales orientativos: viento ámbar ≥ 29 km/h, rojo ≥ 43 km/h · sensación térmica ámbar ≤ −10 °C, rojo ≤ −20 °C. "
                "No reemplazan el criterio del guía ni los avisos oficiales.")
 
-Y, G, tw, aviso = pronostico()
+try:
+    Y, G, tw, aviso = pronostico()
+except Exception as e:                          # sin internet y sin caché, o pronóstico vacío
+    st.error(f"No pudimos obtener el pronóstico ({type(e).__name__}). Revisa tu conexión e intenta en unos minutos.")
+    st.stop()
 if aviso: st.warning(aviso)
+st.caption(f"Pronóstico GFS de {M.a_lima(tw[0]):%a %d/%m %H}:00 a {M.a_lima(tw[-1]):%a %d/%m %H}:00 (hora de Lima).")
 i, j, _ = M.celda_de(ruta, grid)
 alt_celda = float(grid["dem"][i, j])
 df = M.tabla_ruta(Y, G, tw, i, j, alt_ruta=ruta["alt"], alt_celda=alt_celda).head(horas)

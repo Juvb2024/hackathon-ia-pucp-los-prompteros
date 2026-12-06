@@ -1,13 +1,13 @@
 """
-Lógica de negocio para guías y andinistas: rutas, sensación térmica y semáforo por hora.
-Umbrales ORIENTATIVOS (no reemplazan el criterio del guía).
+Lógica de negocio para guías y andinistas: rutas, ajuste a la altitud del punto clave,
+sensación térmica y semáforo por hora. Umbrales ORIENTATIVOS: no reemplazan el criterio del guía.
 """
 from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
 
-# Coordenadas y altitudes APROXIMADAS de puntos clave de cada ruta (verificar antes de publicar).
+# Coordenadas y altitudes APROXIMADAS del punto clave de cada ruta (verificar antes de publicar).
 RUTAS = [
     dict(nombre="Laguna 69", lat=-9.012, lon=-77.613, alt=4600, tipo="Trekking de un día"),
     dict(nombre="Lagunas de Llanganuco", lat=-9.074, lon=-77.647, alt=3850, tipo="Paseo / trekking"),
@@ -18,40 +18,67 @@ RUTAS = [
     dict(nombre="Nevado Pastoruri", lat=-9.906, lon=-77.183, alt=5000, tipo="Glaciar / turismo"),
 ]
 
-# Umbrales orientativos para salir a la montaña
+# Umbrales orientativos
 VIENTO_AMBAR, VIENTO_ROJO = 8.0, 12.0          # m/s (≈ 29 y 43 km/h)
 ST_AMBAR, ST_ROJO = -10.0, -20.0               # °C de sensación térmica
+RH_NEBLINA = 95.0                              # % de humedad relativa
+LAPSE = -0.0065                                # K por metro (atmósfera estándar) para ir de la celda de 3 km al punto clave
+MAX_AJUSTE_M = 1000                            # no extrapolamos más de 1 km de desnivel
+NIVELES = ["verde", "ámbar", "rojo"]
 COLORES = {"verde": "#2e9e5b", "ámbar": "#e0a106", "rojo": "#d64541"}
 
 
 def a_lima(t_utc):
+    """'YYYYMMDDHH' en UTC -> datetime en hora de Lima (UTC-5; Perú no usa horario de verano)."""
     return datetime.strptime(str(t_utc), "%Y%m%d%H") - timedelta(hours=5)
 
 
+def esat(t_c):
+    """Presión de vapor de saturación (hPa), fórmula de Magnus."""
+    return 6.112 * np.exp(17.67 * t_c / (t_c + 243.5))
+
+
+def ajustar_altitud(t_c, rh, alt_celda, alt_punto):
+    """
+    La celda de 3 km tiene una altitud media; el punto clave de la ruta puede estar más arriba o más abajo.
+    Corrige la temperatura con la tasa estándar (−6.5 °C/km) y recalcula la humedad relativa conservando
+    el vapor de agua (si el aire se enfría sin perder agua, su humedad relativa sube).
+    """
+    dz = float(np.clip(alt_punto - alt_celda, -MAX_AJUSTE_M, MAX_AJUSTE_M))
+    t2 = t_c + LAPSE * dz
+    rh2 = np.clip(rh * esat(t_c) / esat(t2), 0, 100)
+    return t2, rh2
+
+
 def sensacion_termica(t_c, v_ms):
-    """Índice de enfriamiento por viento (fórmula de Environment Canada / NWS); válido con T ≤ 10 °C y viento > 4.8 km/h."""
-    v_kmh = np.asarray(v_ms) * 3.6
+    """Índice de enfriamiento por viento (Environment Canada / NWS). Solo vale con T ≤ 10 °C y viento > 4.8 km/h."""
+    t_c = np.asarray(t_c, dtype=float)
+    v_kmh = np.asarray(v_ms, dtype=float) * 3.6
     wc = 13.12 + 0.6215 * t_c - 11.37 * v_kmh ** 0.16 + 0.3965 * t_c * v_kmh ** 0.16
     return np.where((t_c <= 10) & (v_kmh > 4.8), wc, t_c)
 
 
 def semaforo(t_c, viento, st, rh):
+    """Nivel (verde/ámbar/rojo) y motivos legibles. Manda el peor criterio."""
     nivel, motivos = "verde", []
+
     def sube(n, m):
         nonlocal nivel
-        orden = ["verde", "ámbar", "rojo"]
-        if orden.index(n) > orden.index(nivel): nivel = n
+        if NIVELES.index(n) > NIVELES.index(nivel):
+            nivel = n
         motivos.append(m)
-    if viento >= VIENTO_ROJO: sube("rojo", f"viento fuerte {viento*3.6:.0f} km/h")
-    elif viento >= VIENTO_AMBAR: sube("ámbar", f"viento {viento*3.6:.0f} km/h")
+
+    if viento >= VIENTO_ROJO: sube("rojo", f"viento fuerte {viento * 3.6:.0f} km/h")
+    elif viento >= VIENTO_AMBAR: sube("ámbar", f"viento {viento * 3.6:.0f} km/h")
     if st <= ST_ROJO: sube("rojo", f"sensación térmica {st:.0f} °C")
     elif st <= ST_AMBAR: sube("ámbar", f"sensación térmica {st:.0f} °C")
+    if rh >= RH_NEBLINA: sube("ámbar", "humedad muy alta: posible neblina")
     if t_c < 0: motivos.append("bajo 0 °C: hielo en el camino")
-    if rh >= 95: sube("ámbar", "humedad muy alta: posible neblina")
     return nivel, "; ".join(motivos) if motivos else "condiciones favorables"
 
 
 def celda_de(ruta, grid):
+    """Celda de 3 km más cercana al punto clave y si cae dentro del dominio del modelo."""
     i = int(np.abs(grid["wrf_lats"] - ruta["lat"]).argmin())
     j = int(np.abs(grid["wrf_lons"] - ruta["lon"]).argmin())
     dentro = (grid["wrf_lats"].min() <= ruta["lat"] <= grid["wrf_lats"].max()
@@ -59,20 +86,20 @@ def celda_de(ruta, grid):
     return i, j, dentro
 
 
-LAPSE = 0.0065   # K/m: tasa estándar de enfriamiento con la altura
-
-
 def tabla_ruta(Y_mod, Y_gfs, times, i, j, alt_ruta=None, alt_celda=None):
-    """Serie horaria en el punto de la ruta: modelo (3 km) vs GFS interpolado (27 km).
+    """Serie horaria en el punto clave: modelo (3 km, ajustado a la altitud del punto) vs GFS (27 km).
     La celda de 3 km representa una altura promedio; si el punto clave de la ruta está más alto
-    (p. ej. un paso a 4600 m en una celda de 4200 m), se ajusta la temperatura por altitud."""
-    ajuste = 0.0 if alt_ruta is None or alt_celda is None else -LAPSE * (alt_ruta - alt_celda)
+    (p. ej. un paso a 4600 m en una celda de 4200 m), se ajustan temperatura y humedad."""
     rows = []
     for k, t in enumerate(times):
-        rh, T, u, v = Y_mod[k, i, j]
-        t_c = T - 273.15 + ajuste; vel = float(np.hypot(u, v)); st = float(sensacion_termica(t_c, vel))
+        rh, T, u, v = (float(a) for a in Y_mod[k, i, j])
+        t_c = T - 273.15
+        if alt_ruta is not None and alt_celda is not None:
+            t_c, rh = ajustar_altitud(t_c, rh, alt_celda, alt_ruta)
+            t_c, rh = float(t_c), float(rh)
+        vel = float(np.hypot(u, v)); st = float(sensacion_termica(t_c, vel))
         nivel, motivo = semaforo(t_c, vel, st, rh)
-        rows.append(dict(hora=a_lima(t), temp_c=round(float(t_c), 1), sensacion_c=round(st, 1),
+        rows.append(dict(hora=a_lima(t), temp_c=round(t_c, 1), sensacion_c=round(st, 1),
                          viento_kmh=round(vel * 3.6), humedad=round(float(rh)),
                          temp_gfs_c=round(float(Y_gfs[k, i, j, 1] - 273.15), 1),
                          viento_gfs_kmh=round(float(np.hypot(*Y_gfs[k, i, j, 2:])) * 3.6),
@@ -86,12 +113,18 @@ def horario_salida(ruta):
 
 
 def mejores_ventanas(df, desde=3, hasta=15, min_horas=3):
-    """Bloques de horas seguidas en verde dentro del horario típico de salida (hora de Lima)."""
+    """Bloques de horas SEGUIDAS en verde dentro del horario típico de salida (hora de Lima)."""
+    if df.empty:
+        return []
     ok = (df["nivel"] == "verde") & df["hora"].dt.hour.between(desde, hasta)
+    seguidas = df["hora"].diff().dt.total_seconds().fillna(3600).eq(3600)   # un hueco de horas corta el bloque
     bloques, ini = [], None
-    for k, flag in enumerate(ok.tolist() + [False]):
-        if flag and ini is None: ini = k
-        if not flag and ini is not None:
-            if k - ini >= min_horas: bloques.append((df["hora"].iloc[ini], df["hora"].iloc[k - 1]))
-            ini = None
+    for k in range(len(df) + 1):
+        flag = k < len(df) and bool(ok.iloc[k]) and (ini is None or bool(seguidas.iloc[k]))
+        if flag and ini is None:
+            ini = k
+        elif not flag and ini is not None:
+            if k - ini >= min_horas:
+                bloques.append((df["hora"].iloc[ini], df["hora"].iloc[k - 1]))
+            ini = k if (k < len(df) and bool(ok.iloc[k])) else None
     return bloques
