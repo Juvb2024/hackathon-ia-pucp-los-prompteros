@@ -112,3 +112,20 @@ def test_v3_tiene_prioridad_sobre_v2(notebook_v3, tmp_path, monkeypatch):
     monkeypatch.setenv("RUTA_SEGURA_MODELS", str(tmp_path))
     import modelo_v2
     assert modelo_v2._version_disponible() == "v3"
+
+
+def test_v4_mismo_codigo_mas_semillas(notebook_v3, tmp_path, monkeypatch):
+    """v4 = mismo código que v3 (train/ronda4.ipynb reutiliza sus celdas), con otro prefijo y otras semillas: la app lo prefiere."""
+    import shutil
+    nb3 = json.loads((RAIZ / "train" / "ronda3.ipynb").read_text()); nb4 = json.loads((RAIZ / "train" / "ronda4.ipynb").read_text())
+    c3 = ["".join(c["source"]) for c in nb3["cells"] if c["cell_type"] == "code"][:7]
+    c4 = ["".join(c["source"]) for c in nb4["cells"] if c["cell_type"] == "code"][:7]
+    assert c3 == c4                                   # mismas definiciones de R2, E4F y E2
+    for f in notebook_v3["models"].iterdir():
+        shutil.copy(f, tmp_path / f.name.replace("v3_", "v4_"))
+    monkeypatch.setenv("RUTA_SEGURA_MODELS", str(tmp_path))
+    import modelo_v2
+    D = modelo_v2.DownscalerV2()
+    assert D.prefijo == "v4"
+    ns = notebook_v3["ns"]
+    assert np.abs(D.predecir(ns["Xte"], ns["tte"]) - notebook_v3["P"]).max() < 2e-3

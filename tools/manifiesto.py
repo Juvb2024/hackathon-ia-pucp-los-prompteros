@@ -12,8 +12,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 PIEZAS = {
-    "1_notebook_validacion_y_final": ["train/ronda3.ipynb"],
-    "3_pesos_y_estadisticas": sorted(str(p.relative_to(RAIZ)) for p in (RAIZ / "models").glob("v3_*")) + ["models/grid.npz"],
+    "1_notebook_validacion_y_final": ["train/ronda4.ipynb", "train/ronda3.ipynb"],
+    "3_pesos_y_estadisticas": sorted(str(p.relative_to(RAIZ)) for p in (RAIZ / "models").glob("v4_*")) + ["models/grid.npz"],
     "4_producto": ["app/app.py", "app/modelo_v2.py", "app/modelo.py", "app/montana.py", "app/gfs_forecast.py"],
 }
 
@@ -34,7 +34,7 @@ if __name__ == "__main__":
         cambios = [p for e in actual for p, h in guardado.get(e, {}).items() if actual[e].get(p) != h]
         print("Sin cambios ✅" if not cambios else f"Cambiaron: {cambios}")
         sys.exit(1 if cambios else 0)
-    ruta.write_text(json.dumps(dict(envio_kaggle="submission R3.csv · público 0.49960 · ronda3 BLEND R2+E4F+E2 · valA 0.3798 · valB 0.3439",
-                                    flujo="GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v3_*) → app/montana.py → app/app.py",
+    ruta.write_text(json.dumps(dict(envio_kaggle="submission R4.csv · público 0.50104 · ronda4 BLEND R2x8+E4Fx5+E2 · cruce 0.3584 · confianza calibrada",
+                                    flujo="GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v4_*) → app/montana.py → app/app.py",
                                     **actual), indent=2, ensure_ascii=False))
     print("MANIFIESTO.json escrito")

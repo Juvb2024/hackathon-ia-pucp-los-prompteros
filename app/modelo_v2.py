@@ -2,7 +2,9 @@
 Los Prompteros · Hackathon IA PUCP 2026
 Modelo FINAL del producto: la misma mezcla que el envío de Kaggle.
 
-    v3 (train/ronda3.ipynb, público 0.49960) — la que usa la app si sus pesos están en models/:
+    v4 (train/ronda4.ipynb, público 0.50104) — la que usa la app: igual que v3 con 8 semillas de R2 y 5 de E4F,
+        pesos de la mezcla validados de forma cruzada (ajustados en un corte, medidos en el otro).
+    v3 (train/ronda3.ipynb, público 0.49960):
         mezcla por variable de  R2   (encoder del GFS + U-Net a 3 km, anclada en la climatología por hora, 5 semillas)
                                 E4F  (U-Net a 3 km que corrige el cálculo físico; mira el GFS de t−2 … t+2, 3 semillas)
                                 E2   (regresión por píxel)
@@ -26,7 +28,8 @@ from scipy.ndimage import map_coordinates
 from modelo import ModeloNoDisponible, carpeta_modelos, cargar_grilla, ventanas
 
 VARS = ["RH", "T", "U", "V"]
-VERSIONES = {   # prefijo -> archivos que deben estar en models/ (además de los .pt que nombra el config)
+VERSIONES = {   # prefijo -> archivos que deben estar en models/ (además de los .pt que nombra el config); manda el primero completo
+    "v4": ["v4_config.json", "v4_stats.npz", "v4_E4F_stats.npz", "v4_E2_ridge.npz"],
     "v3": ["v3_config.json", "v3_stats.npz", "v3_E4F_stats.npz", "v3_E2_ridge.npz"],
     "v2": ["v2_config.json", "v2_stats.npz", "v2_E4_stats.npz", "v2_E2_ridge.npz"],
 }

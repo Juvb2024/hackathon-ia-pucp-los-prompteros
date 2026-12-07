@@ -18,13 +18,13 @@ Pérdida: MSE sobre variables normalizadas (equivale a pesar cada variable como 
 
 | | |
 |---|---|
-| Arquitectura | Mezcla por variable: R2 (encoder + U-Net, 5 semillas) + E4F (U-Net residual sobre cálculo físico, GFS de t−2 a t+2, 3 semillas) + E2 (regresión por píxel) |
-| Parámetros / tamaño de los pesos | ~29.9 M parámetros en total (3.78 M por red R2, 3.66 M por red E4F) · 117 MB en `models/` |
-| Score en el leaderboard público | **0.49960** (mezcla final, ronda 3) · referencia del starter ≈ 0.40 |
-| Score en tu validación local | 0.3798 (corte A, 2.ª quincena de junio) · 0.3439 (corte B, 2.ª quincena de mayo) |
-| Tiempo de inferencia (24 horas de pronóstico) y hardware | ≈ 3.5 s en CPU (2 hilos), sin GPU |
+| Arquitectura | Mezcla por variable: R2 (encoder + U-Net, 8 semillas) + E4F (U-Net residual sobre cálculo físico, GFS de t−2 a t+2, 5 semillas) + E2 (regresión por píxel) |
+| Parámetros / tamaño de los pesos | ~48.5 M parámetros en total (3.78 M por red R2 × 8, 3.66 M por red E4F × 5) · 188 MB en `models/` |
+| Score en el leaderboard público | **0.50104** (mezcla final, ronda 4) · referencia del starter ≈ 0.40 |
+| Score en tu validación local | 0.380 (corte A, 2.ª quincena de junio) · 0.341 (corte B, 2.ª quincena de mayo) · **0.358 con pesos validados de forma cruzada** (ajustados en un corte, medidos en el otro) |
+| Tiempo de inferencia (24 horas de pronóstico) y hardware | ≈ 4.4 s para 26 horas en CPU (2 hilos), sin GPU |
 
-Cómo llegamos (todo está en `train/`): v1 (0.466) → laboratorio de 6 técnicas medidas con la misma validación (0.486) → ronda 2, que juntó lo mejor de cada familia (0.4987) → ronda 3, con E4 mirando también t+1 y t+2 (0.4996; ganó en los dos cortes: +0.0009 y +0.0048). Lo que **no** sirvió también quedó medido: dar más peso a los días "parecidos al test" (E5) no ayudó, y el cálculo físico funciona mejor como base de la corrección que como entrada extra.
+Cómo llegamos (todo está en `train/`): v1 (0.466) → laboratorio de 6 técnicas medidas con la misma validación (0.486) → ronda 2, que juntó lo mejor de cada familia (0.4987) → ronda 3, con E4 mirando también t+1 y t+2 (0.4996; ganó en los dos cortes: +0.0009 y +0.0048) → ronda 4, más semillas y pesos validados de forma cruzada (0.5010). Lo que **no** sirvió también quedó medido: dar más peso a los días "parecidos al test" (E5) no ayudó, y el cálculo físico funciona mejor como base de la corrección que como entrada extra.
 
 ### ¿Ayuda a decidir mejor? (semáforo de la app, medido con datos reales)
 
@@ -40,6 +40,24 @@ Aplicamos las reglas del semáforo de la app (viento, sensación térmica, nebli
 | Hielo (bajo 0 °C) detectado | 26.5 % | **65.2 %** |
 
 Lectura honesta: el modelo es **mucho mejor que el GFS** en todas las filas (el GFS nunca vio un rojo real), pero **todavía deja pasar la mayoría de los ámbar**, sobre todo ráfagas que el GFS no trae (ver límites). Por eso la app muestra el semáforo como **apoyo** y nunca reemplaza el criterio del guía.
+
+**Probamos umbrales "prudentes"** (elegidos en mayo, comprobados en junio): bajan los rojos que se escapan de 45 % a 35 %, pero las falsas alarmas suben de 22 % a 38 %. Con nuestra regla (máximo 35 % de falsas alarmas) **no entran**: un semáforo que grita "peligro" muy seguido deja de ser escuchado.
+
+### ¿Cuándo confiar? (confianza de la app, comprobada)
+
+La app marca cada hora con confianza alta, media o baja según cuánto discrepan los 3 modelos y si el GFS trae condiciones raras. Lo medimos en los 2 cortes con datos no vistos: **a menor confianza, mayor error**, siempre.
+
+| Confianza | % de horas (corte A) | Error de temperatura | Error de viento |
+|---|---|---|---|
+| Alta | 90.2 % | 0.64 °C | 1.03 m/s |
+| Media | 9.5 % | 0.85 °C | 1.62 m/s |
+| Baja | 0.3 % | 0.89 °C | **2.88 m/s** |
+
+(En el corte B, igual: 0.57 → 0.83 → 1.14 °C y 0.86 → 1.50 → 2.67 m/s.)
+
+### ¿Las mejoras son reales o suerte? (bootstrap por días)
+
+Remuestreamos los días de validación 2 000 veces. La mezcla con E4F le gana a la anterior en el **94 %** de los remuestreos de mayo (+0.0038) y en el **58 %** de los de junio (+0.0005). Es decir, la mejora es real pero pequeña, y en junio cae dentro del ruido. Por eso **paramos de iterar el modelo** en la ronda 4: lo que sigue ganaría décimas que el ranking privado puede borrar.
 
 ## 2. ¿Para quién es y qué problema le resuelve?
 
