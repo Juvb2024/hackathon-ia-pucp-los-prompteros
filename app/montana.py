@@ -161,3 +161,21 @@ def mejores_ventanas(df, desde=3, hasta=15, min_horas=3):
                 bloques.append((df["hora"].iloc[ini], df["hora"].iloc[k - 1]))
             ini = k if (k < len(df) and bool(ok.iloc[k])) else None
     return bloques
+
+
+# ---------------- Resumen para compartir (WhatsApp) ----------------
+def linea_dia(fecha, estado, g, peor):
+    """Una línea por día: veredicto + mínimos/máximos + peor momento."""
+    return (f"• {fecha}: {estado}. Mín. {grados(g['temp_c'].min())} °C, sensación {grados(g['sensacion_c'].min())} °C, "
+            f"viento máx. {g['viento_kmh'].max()} km/h. Peor: {peor['hora']:%H}:00 ({peor['motivo']}).")
+
+
+def resumen_whatsapp(ruta, lineas):
+    """Texto plano y corto para copiar o mandar por WhatsApp antes de perder señal."""
+    return "\n".join([f"🏔️ Ruta Segura · {ruta['nombre']} (~{miles(ruta['alt'])} m)", *lineas,
+                      "⚠️ No incluye lluvia ni tormentas: revisa el SENAMHI. La decisión es del guía."])
+
+
+def link_whatsapp(texto):
+    from urllib.parse import quote
+    return "https://wa.me/?text=" + quote(texto)

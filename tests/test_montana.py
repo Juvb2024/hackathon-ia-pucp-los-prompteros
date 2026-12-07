@@ -99,3 +99,14 @@ def test_fecha_y_miles_en_espanol():
 
 def test_grados_sin_menos_cero():
     assert M.grados(-0.3) == "0" and M.grados(-0.6) == "-1" and M.grados(4.5) in ("4", "5")
+
+
+def test_resumen_whatsapp_corto_y_con_aviso():
+    import pandas as pd
+    g = pd.DataFrame({"temp_c": [2.0, -3.0], "sensacion_c": [-1.0, -9.0], "viento_kmh": [10, 25]})
+    peor = {"hora": pd.Timestamp("2026-12-07 05:00"), "motivo": "bajo 0 °C: hielo en el camino"}
+    linea = M.linea_dia("lun 7 dic", "✅ mejor ventana 05:00–09:59", g, peor)
+    texto = M.resumen_whatsapp({"nombre": "Laguna 69", "alt": 4600}, [linea])
+    assert "Laguna 69" in texto and "-3 °C" in texto and "SENAMHI" in texto and len(texto) < 600
+    url = M.link_whatsapp(texto)
+    assert url.startswith("https://wa.me/?text=") and " " not in url

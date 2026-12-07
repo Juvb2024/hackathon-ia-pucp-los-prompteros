@@ -78,10 +78,15 @@ if not rutas:
 
 st.title("🏔️ Ruta Segura · Cordillera Blanca")
 st.caption("¿Subo mañana y a qué hora? Pronóstico hora por hora a **3 km** con IA, para guías y andinistas.")
+st.warning("**No pronostica lluvia, nieve ni tormentas eléctricas**: revisa también los avisos del SENAMHI. "
+           "Es una herramienta de apoyo: la decisión final es del guía.", icon="⚠️")
 
 with st.sidebar:
     st.header("Tu ruta")
-    nombre = st.selectbox("Elige la ruta", [r["nombre"] for r in rutas])
+    nombres = [r["nombre"] for r in rutas]
+    pedida = st.query_params.get("ruta")                      # link directo: ?ruta=Laguna 69
+    nombre = st.selectbox("Elige la ruta", nombres, index=nombres.index(pedida) if pedida in nombres else 0)
+    st.query_params["ruta"] = nombre
     ruta = next(r for r in rutas if r["nombre"] == nombre)
     st.write(f"**{ruta['tipo']}** · punto clave a ~{M.miles(ruta['alt'])} m")
     horas = st.slider("Horas a mostrar", 24, 72, 48, step=12)
@@ -112,7 +117,7 @@ desde, hasta = M.horario_salida(ruta)
 
 # ---------------- Veredicto ----------------
 st.subheader(f"Veredicto para {ruta['nombre']}")
-cols = st.columns(3)
+cols = st.columns(3); lineas = []
 for k, (dia, g) in enumerate(df.groupby(df["hora"].dt.date)):
     if k >= 3: break
     v = M.mejores_ventanas(g.reset_index(drop=True), desde=desde, hasta=hasta)
@@ -126,12 +131,23 @@ for k, (dia, g) in enumerate(df.groupby(df["hora"].dt.date)):
                 vent = g[(g["hora"] >= a) & (g["hora"] <= b)]["confianza"]
                 conf = f" · confianza {'baja' if (vent == 'baja').any() else 'media' if (vent == 'media').any() else 'alta'}"
             st.success(f"Mejor ventana: **{a:%H}:00 – {b:%H}:59**{conf}")
+            estado = f"✅ mejor ventana {a:%H}:00–{b:%H}:59{conf}"
         elif not g["hora"].dt.hour.between(desde, hasta).any():
             st.info(f"Fuera del horario de salida ({desde}:00–{hasta}:00): mira el día siguiente.")
+            estado = None
         else:
             st.error(f"Sin ventana segura entre {desde}:00 y {hasta}:00")
+            estado = f"⛔ sin ventana segura entre {desde}:00 y {hasta}:00"
+        if estado:
+            lineas.append(M.linea_dia(M.fecha_es(dia, hora=False), estado, g, peor))
         st.caption(f"Mín. {M.grados(g['temp_c'].min())} °C · sensación mín. {M.grados(g['sensacion_c'].min())} °C · "
                    f"viento máx. {g['viento_kmh'].max()} km/h. Peor momento: {peor['hora']:%H}:00 ({peor['motivo']}).")
+
+if lineas:
+    texto = M.resumen_whatsapp(ruta, lineas)
+    with st.expander("📲 Compartir por WhatsApp (para leerlo sin señal en la montaña)"):
+        st.code(texto, language=None)                       # el ícono de la esquina lo copia
+        st.link_button("Enviar por WhatsApp", M.link_whatsapp(texto))
 
 # ---------------- Semáforo hora por hora ----------------
 st.subheader("Hora por hora")
