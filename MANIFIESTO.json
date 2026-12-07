@@ -1,31 +1,28 @@
 {
-  "envio_kaggle": "submission_V2.csv · público 0.49874 · ronda2 final BLEND R2+E4+E2",
-  "flujo": "GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v2_*) → app/montana.py → app/app.py",
-  "1_notebook_validacion": {
-    "train/ronda2.ipynb": "74a2ce66722a22e92adac59f2095912eac874680d8ad2c2bdc1e1fb4680b2fd4"
-  },
-  "2_notebook_entrenamiento_final": {
-    "train/final.ipynb": "9c264ba891a75473ec54e24c9e194176df270282b781de4661ff345c299f949f"
+  "envio_kaggle": "submission R3.csv · público 0.49960 · ronda3 BLEND R2+E4F+E2 · valA 0.3798 · valB 0.3439",
+  "flujo": "GFS (Open-Meteo) → app/modelo_v2.py (pesos models/v3_*) → app/montana.py → app/app.py",
+  "1_notebook_validacion_y_final": {
+    "train/ronda3.ipynb": "ea1dd469916fa708ecfea5a29a88c75b0790fa3e28b3e678c94a685cf141fc39"
   },
   "3_pesos_y_estadisticas": {
-    "models/v2_E2_ridge.npz": "c051dc84f55ab81d1bb00e07fd05558744d92483c95028f2385ba2c072bb07f5",
-    "models/v2_E4_seed0.pt": "6a603e972ba12e0e28653784e9d76a6abc2add258a1135e96c91af624aaf115e",
-    "models/v2_E4_seed1.pt": "81cf13231f950700f0a4d4ff846fe3936659113ee458a81d036354f4e6a70432",
-    "models/v2_E4_seed2.pt": "a18e9513f93ae6a361c459f4e490ef69d958a4cb7a1a6b0621fa79a474c71de5",
-    "models/v2_E4_stats.npz": "bd2fb0df5b78fa3e52b170b1159191b7993481841c05787ca3f1a0b94a5b1880",
-    "models/v2_R2_seed0.pt": "5c70bf5db6bb6c3dac8002f90a52f94da710b495a89531d8edb726e92254aa6c",
-    "models/v2_R2_seed1.pt": "7dddf6ad761ca1cdcf07ac2f98ceba537cdadf789954c96f7412037e91fc0179",
-    "models/v2_R2_seed2.pt": "0baa29958df2e303cc054d0dbedab0d1f74268e2652c76748dfd729a0fcdcdd4",
-    "models/v2_R2_seed3.pt": "935f5b67c3503e1d5d77369a919c0df533645ede34ac380a1906973615b50d96",
-    "models/v2_R2_seed4.pt": "3a0ac5849ed519c37cb3ef74d88e955894a4c5702c024c34d438b7176ddc92c2",
-    "models/v2_config.json": "2c48b0702ef142d47149c408c0faa08aeaf5bae3b7fc2ca94bac67e765265ac9",
-    "models/v2_stats.npz": "9988fd8373c825a44e817c9260440922131af9e4dba3d0c13902d59f54ebd8a6",
+    "models/v3_E2_ridge.npz": "c051dc84f55ab81d1bb00e07fd05558744d92483c95028f2385ba2c072bb07f5",
+    "models/v3_E4F_seed0.pt": "bda44785d54835a6c689270ded908b8388fe35f1f91ca21b0754022162c7b1ed",
+    "models/v3_E4F_seed1.pt": "90a8c9157569481a87b07fca856ae8b0a9cf36cde9653287659d6f576030dd76",
+    "models/v3_E4F_seed2.pt": "4dda74020cf1e35a81f62a435014132d436e95b64fdaae4ca8ea651455ab3737",
+    "models/v3_E4F_stats.npz": "5e03ad4adf08b35f7876d8d2d5ce349d31230b32bbe04012c6fc801382ed9774",
+    "models/v3_R2_seed0.pt": "27ec8ef711d9d0e44faca76ee2aa78d844ac69277d05c85eef293f284344c190",
+    "models/v3_R2_seed1.pt": "0109c2a0deaf3aa4b973689bd60c629d1a672f85ccb96c3da251b713768c4e8d",
+    "models/v3_R2_seed2.pt": "4ee12a121c89c78deaa7bb08c1c3cc66ed20a389829ed96fd4b3658544d1710b",
+    "models/v3_R2_seed3.pt": "14dc928e7c575754aed01abf0dc20048ce8e6c7f89380f6b81cb613ed0deb845",
+    "models/v3_R2_seed4.pt": "1956fd647ef17eab803983a2218f8fd04b88f6bfc81ca721ad27dffd5ccc8c83",
+    "models/v3_config.json": "fa793891027024ad901a8f30d64b97a5d2a9a193805216c06a92bb8b51bcf50b",
+    "models/v3_stats.npz": "9988fd8373c825a44e817c9260440922131af9e4dba3d0c13902d59f54ebd8a6",
     "models/grid.npz": "bc68f3fb1a4e1d1ab0f9dd7a67fb9cdd4c561b44fce545fcef8484d00228750e"
   },
   "4_producto": {
     "app/app.py": "d9dad2fb499d139d63b46dcf0f65ceb4a1fca854c085e964c5fd8627ca022a4d",
-    "app/modelo_v2.py": "3d0157c1f54920495011b6a92c691564bbbbbe1aa7951e22ced5ace41dfad46d",
-    "app/modelo.py": "7b6b43afa11dc25ad706f3d3f3dad87b9cabacad0a9ea0a21e8c33e81507a9bb",
+    "app/modelo_v2.py": "5b6d7545555e32b08f5cc3c3b27c809fe5ef8c9d56ef644ba0b4ed98d32dd928",
+    "app/modelo.py": "8c7edf9f32df54846a61d8f0801a26acc537247dce3c3fc750414268a0866cc1",
     "app/montana.py": "5d5aa29c8b20837cb5cb46a4815691cb2698ba100e6485b2c56074465b507da3",
     "app/gfs_forecast.py": "de39cd76bb9d87bd4b1afb05ca49ee6d97d3b4770638bafe65650a69728aa097"
   }

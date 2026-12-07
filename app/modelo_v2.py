@@ -1,10 +1,12 @@
 """
 Los Prompteros · Hackathon IA PUCP 2026
-Modelo FINAL del producto: la misma mezcla que el envío de Kaggle (train/final.ipynb).
+Modelo FINAL del producto: la misma mezcla que el envío de Kaggle.
 
-    mezcla por variable de  R2  (encoder del GFS + U-Net a 3 km, anclada en la climatología por hora, 5 semillas)
-                            E4  (U-Net a 3 km que corrige el cálculo físico del GFS del día, 3 semillas)
-                            E2  (regresión por píxel)
+    v3 (train/ronda3.ipynb, público 0.49960) — la que usa la app si sus pesos están en models/:
+        mezcla por variable de  R2   (encoder del GFS + U-Net a 3 km, anclada en la climatología por hora, 5 semillas)
+                                E4F  (U-Net a 3 km que corrige el cálculo físico; mira el GFS de t−2 … t+2, 3 semillas)
+                                E2   (regresión por píxel)
+    v2 (train/final.ipynb, público 0.49874): igual, pero con E4 (GFS de t−2 … t). Queda como respaldo.
 
 Cada pieza replica el código del notebook línea por línea; tests/test_modelo_v2.py lo comprueba
 ejecutando el propio notebook y comparando las predicciones.
@@ -24,7 +26,11 @@ from scipy.ndimage import map_coordinates
 from modelo import ModeloNoDisponible, carpeta_modelos, cargar_grilla, ventanas
 
 VARS = ["RH", "T", "U", "V"]
-ARCHIVOS = ["v2_config.json", "v2_stats.npz", "v2_E4_stats.npz", "v2_E2_ridge.npz"]
+VERSIONES = {   # prefijo -> archivos que deben estar en models/ (además de los .pt que nombra el config)
+    "v3": ["v3_config.json", "v3_stats.npz", "v3_E4F_stats.npz", "v3_E2_ridge.npz"],
+    "v2": ["v2_config.json", "v2_stats.npz", "v2_E4_stats.npz", "v2_E2_ridge.npz"],
+}
+ARCHIVOS = VERSIONES["v2"]   # compatibilidad
 
 
 def _hour(t):
@@ -97,27 +103,37 @@ def _cargar_pesos(modelo, ruta):
     return modelo
 
 
-class DownscalerV2:
-    """Mezcla final R2 + E4 + E2, idéntica al envío de Kaggle."""
+def _version_disponible():
+    M = carpeta_modelos()
+    for v, archivos in VERSIONES.items():
+        if all((M / f).exists() for f in archivos):
+            return v
+    return None
 
-    version = "v2 · mezcla R2 + E4 + E2"
+
+class DownscalerV2:
+    """Mezcla final R2 + E4F + E2 (v3) o R2 + E4 + E2 (v2), idéntica al envío de Kaggle."""
 
     @staticmethod
     def disponible():
-        M = carpeta_modelos()
-        return all((M / f).exists() for f in ARCHIVOS)
+        return _version_disponible() is not None
 
-    def __init__(self):
+    def __init__(self, prefijo=None):
         M = carpeta_modelos()
-        faltan = [f for f in ARCHIVOS if not (M / f).exists()]
+        v = prefijo or _version_disponible() or "v2"
+        faltan = [f for f in VERSIONES[v] if not (M / f).exists()]
         if faltan:
-            raise ModeloNoDisponible(f"Faltan {', '.join(faltan)} en models/. Descomprime ahí models_final.zip (ver models/README.md).")
+            raise ModeloNoDisponible(f"Faltan {', '.join(faltan)} en models/. Descomprime ahí models_{v}.zip (ver models/README.md).")
+        self.prefijo = v
         self.grid = g = cargar_grilla()
-        cfg = json.loads((M / "v2_config.json").read_text())
+        cfg = json.loads((M / f"{v}_config.json").read_text())
         self.mix, self.bw = cfg["mix"], cfg["blend_w"]
-        S = np.load(M / "v2_stats.npz"); self.S = {k: S[k] for k in S.files}
-        S4 = np.load(M / "v2_E4_stats.npz"); self.S4 = {k: S4[k] for k in S4.files}
-        R = np.load(M / "v2_E2_ridge.npz"); self.R = {k: R[k] for k in R.files}
+        self.e4_nombre = "E4F" if "E4F" in self.mix else "E4"
+        self.lags4 = (2, 1, 0, -1, -2) if self.e4_nombre == "E4F" else (2, 1, 0)
+        self.version = f"{v} · mezcla " + " + ".join(self.mix)
+        S = np.load(M / f"{v}_stats.npz"); self.S = {k: S[k] for k in S.files}
+        S4 = np.load(M / f"{v}_{self.e4_nombre}_stats.npz"); self.S4 = {k: S4[k] for k in S4.files}
+        R = np.load(M / f"{v}_E2_ridge.npz"); self.R = {k: R[k] for k in R.files}
         self.DZ = self.S["DZ"]; self.gamma = float(self.S["gamma"]); self.gamma4 = float(self.S4["gamma"])
         self.FINE = np.concatenate([self.S["STATIC5"], self.S["EXTRA"]]).astype(np.float32)
         glat, glon = g["gfs_lats"], g["gfs_lons"]
@@ -126,9 +142,10 @@ class DownscalerV2:
         GRID = torch.tensor(np.stack([gx, gy], -1)[None], dtype=torch.float32)
         self.COORDS = np.stack([((LAT - glat[0]) / (glat[1] - glat[0])).ravel(), ((LON - glon[0]) / (glon[1] - glon[0])).ravel()])
         w = cfg["width"]
-        self.r2 = [_cargar_pesos(NetR2(self.FINE.shape[0], GRID, w), M / f"v2_R2_seed{s}.pt") for s in cfg["seeds_r2"]]
-        cin4 = 12 + 4 + self.S4["STATIC11"].shape[0] + 2
-        self.e4 = [_cargar_pesos(UNet4(cin4, w), M / f"v2_E4_seed{s}.pt") for s in cfg["seeds_e4"]]
+        self.r2 = [_cargar_pesos(NetR2(self.FINE.shape[0], GRID, w), M / f"{v}_R2_seed{s}.pt") for s in cfg["seeds_r2"]]
+        cin4 = 4 * len(self.lags4) + 4 + self.S4["STATIC11"].shape[0] + 2
+        semillas4 = cfg["seeds_e4f"] if self.e4_nombre == "E4F" else cfg["seeds_e4"]
+        self.e4 = [_cargar_pesos(UNet4(cin4, w), M / f"{v}_{self.e4_nombre}_seed{s}.pt") for s in semillas4]
 
     # ---------- piezas (mismo código que el notebook) ----------
     def _interp(self, A):            # (n,17,13,4) -> (n,70,35,4), bilineal con map_coordinates como en el entrenamiento
@@ -149,16 +166,16 @@ class DownscalerV2:
             out.append(S["clim"][h[s:s + bs]] + a * S["anom_sd"])
         P = np.concatenate(out).astype(np.float32); P[..., 0] = np.clip(P[..., 0], 0, 100); return P
 
-    def _fg4(self, I3):
-        return np.concatenate([_first_guess(I3[:, 2], self.gamma4, self.DZ), I3[:, 2, ..., 2:]], -1)
+    def _fg4(self, IN):              # el first guess usa siempre la hora t (posición 2 en ambas ventanas)
+        return np.concatenate([_first_guess(IN[:, 2], self.gamma4, self.DZ), IN[:, 2, ..., 2:]], -1)
 
     @torch.no_grad()
     def _pred_e4(self, I3, h, bs=32):
-        S = self.S4; out = []
+        S = self.S4; out = []; L = I3.shape[1]
         for s in range(0, len(I3), bs):
             blk = I3[s:s + bs]; n = len(blk); ang = 2 * np.pi * h[s:s + bs] / 24
             hh = np.broadcast_to(np.stack([np.sin(ang), np.cos(ang)], 1)[:, :, None, None], (n, 2, 70, 35))
-            gg = ((blk - S["mu_i"]) / S["sd_i"]).transpose(0, 1, 4, 2, 3).reshape(n, 12, 70, 35)
+            gg = ((blk - S["mu_i"]) / S["sd_i"]).transpose(0, 1, 4, 2, 3).reshape(n, 4 * L, 70, 35)
             fgn = ((self._fg4(blk) - S["mu_y"]) / S["sd_y"]).transpose(0, 3, 1, 2)
             x = np.concatenate([gg, fgn, np.broadcast_to(S["STATIC11"][None], (n,) + S["STATIC11"].shape), hh], 1).astype(np.float32)
             out.append(torch.stack([m(torch.tensor(x)) for m in self.e4]).mean(0).permute(0, 2, 3, 1).numpy())
@@ -177,7 +194,11 @@ class DownscalerV2:
         """X: GFS crudo (n,17,13,4) con sus horas. Devuelve (mezcla, {modelo: predicción})."""
         W = ventanas(X, times); h = _hour(times)
         I3 = np.stack([self._interp(W[:, j]) for j in range(3)], 1); I = I3[:, 2]
-        partes = {"R2": self._pred_r2(W, I, h), "E4": self._pred_e4(I3, h), "E2": self._pred_e2(I, h)}
+        if self.e4_nombre == "E4F":      # t−2 … t+2; si falta una hora (fin del pronóstico) usa la propia t, como en el train
+            W5 = ventanas(X, times, self.lags4); IN = np.stack([self._interp(W5[:, j]) for j in range(5)], 1)
+        else:
+            IN = I3
+        partes = {"R2": self._pred_r2(W, I, h), self.e4_nombre: self._pred_e4(IN, h), "E2": self._pred_e2(I, h)}
         P = np.stack([sum(self.bw[n][q] * partes[e][..., v] for q, e in enumerate(self.mix)) for v, n in enumerate(VARS)], -1)
         P[..., 0] = np.clip(P[..., 0], 0, 100)
         return P.astype(np.float32), partes

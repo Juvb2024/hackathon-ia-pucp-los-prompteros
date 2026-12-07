@@ -23,15 +23,16 @@ Un guía en Huaraz decide cada día si sube con su grupo y a qué hora sale. Las
 | | |
 |---|---|
 | Tarea | Downscaling GFS (17×13, ~27 km) → WRF (70×35, 3 km) de RH, T, U, V en la Cordillera Blanca |
-| Mejor resultado hasta hoy | Mezcla por variable de 4 modelos (U-Net con física y terreno, U-Net base, regresión por píxel) · **0.486** público |
+| Mejor resultado hasta hoy | Mezcla por variable R2 + E4F + E2 (U-Net con terreno, U-Net sobre cálculo físico con GFS de t−2 a t+2, regresión por píxel) · **0.49960** público |
 | Validación | 2 cortes temporales (2.ª quincena de junio y de mayo), métrica oficial |
-| Notebook final | [`train/final.ipynb`](train/final.ipynb): entrena la mezcla R2 + E4 + E2 y genera el `submission.csv` (los pesos de la mezcla salen de la validación de [`train/ronda2.ipynb`](train/ronda2.ipynb)) |
+| Notebook final | [`train/ronda3.ipynb`](train/ronda3.ipynb): valida en 2 cortes, decide con una regla escrita antes (gana en los dos o no se envía), entrena la mezcla R2 + E4F + E2 y genera el `submission.csv` y los pesos de `models/` |
 
 Proceso completo, con cada técnica medida igual:
 
 - [`train/submission_notebook.ipynb`](train/submission_notebook.ipynb) — v1: U-Net con relieve, 3 horas del GFS, ensamble de 3 semillas (0.466 público).
 - [`train/lab_tecnicas.ipynb`](train/lab_tecnicas.ipynb) — laboratorio: 6 técnicas en los mismos 2 cortes y mezcla por variable (0.486 público).
 - [`train/estres_modelo.ipynb`](train/estres_modelo.ipynb) — prueba de estrés del modelo (red team).
+- [`train/final.ipynb`](train/final.ipynb) — mezcla v2 R2 + E4 + E2 (0.49874 público), respaldo.
 - [`train/ronda2.ipynb`](train/ronda2.ipynb) — ronda 2: arquitectura v1 + EMA + variables del terreno + primer cálculo físico, mezclada con las mejores del laboratorio.
 
 Ingeniería de variables con criterio de montaña: altura relativa al terreno que "ve" el GFS, pendientes, orientación de la ladera, curvatura, posición valle/cresta a 2 escalas, temperatura corregida por altura y humedad recalculada conservando el vapor de agua. Solo se usa la data oficial de la competencia para entrenar.
@@ -61,12 +62,12 @@ python -m pytest -q tests        # 49 pruebas, sin necesitar la data de Kaggle (
 
 Qué se verifica:
 
-- **Mismo modelo que en Kaggle:** una prueba ejecuta el propio notebook final (`train/final.ipynb`) sobre datos falsos, guarda sus modelos igual que el notebook y comprueba que la app da **la misma predicción** pieza por pieza (R2, E4, E2) y en la mezcla.
+- **Mismo modelo que en Kaggle:** una prueba ejecuta el propio notebook final (`train/ronda3.ipynb`) sobre datos falsos, guarda sus modelos igual que el notebook y comprueba que la app da **la misma predicción** pieza por pieza (R2, E4F, E2) y en la mezcla, incluso con horas faltantes en t+1 / t+2. Lo mismo para la mezcla v2 (`train/final.ipynb`).
 - **Confianza honesta:** la app muestra confianza alta, media o baja por hora según cuánto discrepan los 3 modelos de la mezcla, y avisa cuando el GFS trae condiciones poco vistas en el entrenamiento (feb–jun), como puede pasar en la época seca.
 - **Casos raros del pronóstico:** si Open-Meteo devuelve horas incompletas, las ventanas `[t-2, t-1, t]` se arman por hora real (no por posición), igual que en el entrenamiento.
 - **Reglas de montaña:** sensación térmica contra la tabla de Environment Canada, umbrales del semáforo, ajuste a la altitud del punto clave (−6.5 °C/km, con tope de 1 km) con humedad recalculada, y ventanas de salida que se cortan si falta una hora.
 - **La app completa** arranca, calcula y cambia de ruta sin errores; sin pesos muestra un mensaje que dice qué falta.
-- **Seguridad:** los pesos se cargan con `weights_only=True` (no ejecutan código), no hay claves en el repositorio (Open-Meteo no pide API key) y la data oficial no se sube: ni los `.npz` de Kaggle ni la grilla derivada (`models/grid.npz`, que cada quien genera en local).
+- **Seguridad:** los pesos se cargan con `weights_only=True` (no ejecutan código), no hay claves en el repositorio (Open-Meteo no pide API key) y la data oficial no se sube (ni los `.npz` de Kaggle ni el CSV de ejemplo). Solo va la grilla de relieve `models/grid.npz`, que la organización confirmó que se puede publicar.
 - **Pruebas de estrés (red team):** le damos a propósito datos malos — horas vacías, temperatura en °C en vez de Kelvin, viento imposible, horas repetidas o desordenadas, caché dañada, sin internet, pronósticos de pocas horas, todo en rojo — y comprobamos que la app **nunca muestra un pronóstico falso sin avisar**: omite o recorta lo dudoso con aviso, o se niega con un mensaje claro.
 - **Estrés del modelo con la data real:** [`train/estres_modelo.ipynb`](train/estres_modelo.ipynb) simula un cambio de estación exagerado (entrena con feb–abr y mide en junio), descompone el error en correlación y sesgos (Murphy, 1988), mete ruido al GFS, quita horas, prueba que +1 K en el GFS mueva la predicción de forma razonable y mide los peores casos (madrugadas, alturas, viento fuerte).
 - **Pruebas de falsación con la data real** ([`tools/falsacion.py`](tools/falsacion.py), ~1 min en CPU): le damos al modelo final datos "tentadores" para ver si se contradice — GFS +1 K, más húmedo, viento ×2, horas desordenadas, ruido mínimo, GFS fijo cambiando solo la hora, calma total — y comprobamos que responde como manda la física (más alto = más frío a ~−3.9 °C/km, madrugada más fría que la tarde, sigue al GFS hacia la época seca). Resultado: 10/10.

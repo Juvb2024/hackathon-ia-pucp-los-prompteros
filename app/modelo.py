@@ -88,17 +88,18 @@ def validar_gfs(X, times):
 # --------------------------------------------------------------------------
 # Ventanas [t-2, t-1, t] por HORA REAL (no por posición en el arreglo)
 # --------------------------------------------------------------------------
-def ventanas(X, times):
+def ventanas(X, times, lags=(2, 1, 0)):
     """
-    Igual que en el entrenamiento: para cada hora t toma t-2, t-1 y t buscando por fecha.
+    Igual que en el entrenamiento: para cada hora t toma t-2, t-1 y t buscando por fecha
+    (con lags=(2, 1, 0, -1, -2) también t+1 y t+2, como E4F).
     Si falta una hora (Open-Meteo a veces devuelve horas incompletas y se descartan),
     usa la propia hora t, que es lo mismo que hizo el notebook con los huecos del train.
     """
     ts = pd.to_datetime(np.asarray(times).astype(str), format="%Y%m%d%H")
     pos = {k: i for i, k in enumerate(ts)}
-    out = np.empty((len(X), 3) + X.shape[1:], np.float32)
+    out = np.empty((len(X), len(lags)) + X.shape[1:], np.float32)
     for i, k in enumerate(ts):
-        for j, lag in enumerate([2, 1, 0]):
+        for j, lag in enumerate(lags):
             idx = pos.get(k - pd.Timedelta(hours=lag))
             out[i, j] = X[idx] if idx is not None else X[i]
     return out
